@@ -1326,10 +1326,14 @@ function mirRestore(){
   try{ all = JSON.parse(window.HzNative.mirrorAll() || '{}'); }catch(e){ return 0; }
   if(!all || typeof all !== 'object') return 0;
   /* 第二层: 原生副本也空(通常是卸载重装过), 去公共目录的备份文件里找 */
+  /* BUG 修复: 原来只判 all[kk] 是否存在. 但原生镜像里常常存着"空快照"
+     ({"water":[],"laundry":[]}), 它存在却没有任何数据, 于是公共目录里的真实备份
+     永远补不进来 -- 用户装了新机/清了数据后点恢复, 界面说"回填了 1 项"(那 1 项是协议),
+     账号库却还是 0 个. 现在把"存在但为空"也算作缺失. */
   var need = false;
   for(var q=0;q<3;q++){
     var kk = [ACC_KEY, TERMS_KEY, AL_KEY][q];
-    if(!all[kk]){ need = true; break; }
+    if(!all[kk] || mirEmpty(kk, all[kk])){ need = true; break; }
   }
   if(need && window.HzNative.dumpRead){
     var raw = '';
@@ -1340,7 +1344,8 @@ function mirRestore(){
       if(dj && typeof dj === 'object'){
         for(var j=0;j<3;j++){
           var kj = [ACC_KEY, TERMS_KEY, AL_KEY][j];
-          if(!all[kj] && dj[kj]) all[kj] = dj[kj];
+          /* 同上: 空快照也要让备份覆盖, 否则恢复永远是空转. */
+          if(dj[kj] && (!all[kj] || mirEmpty(kj, all[kj]))) all[kj] = dj[kj];
         }
         log('发现公共目录备份, 正在用于回填', 's');
       }
@@ -6928,7 +6933,7 @@ function askPerm(kind){
 /* ============================================================
    6.6 更新: 镜像优先, 直连兜底
    ============================================================ */
-var APP_VER = '1.2.2';
+var APP_VER = '1.2.3';
 var VER_KEY = 'hz_ver_v10';
 /* GitHub 仓库(owner/repo). 更新源与"源码仓库"都靠它拼地址.
    发版时把按架构打的包传到 Release, 名字要对上 updApkName() 的返回值. */
@@ -7113,6 +7118,10 @@ function fetchRemoteVer(done){
    条目写作口径: 只按发布页发过的版本记账(用户只看得见那几版), 不写内部小版本号, 不写函数名与行号. 当前只有 1.0.3 与 1.1.0 两条, 1.1.0 里是 1.0.3 之后的全部改动.
    --------------------------------------------------------------- */
 var CHANGELOG = {
+  '1.2.3': { date:'2026-12-14', notes:[
+      '修复: 从备份恢复后账号没有真的恢复回来',
+      '修复: 恢复备份/清空数据后页面白屏'
+    ]},
   '1.2.2': { date:'2026-12-13', notes:[
       '新增: 取水新增"开水"界面, 扫码后直接进入, 看机器信息与通道并开水',
       '新增: 主界面直接显示最近扫过的饮水机, 点一下就进开水界面',
@@ -10787,7 +10796,16 @@ function pageSettings(host){
         if(dj[AL_KEY]) localStorage.setItem(AL_KEY, String(dj[AL_KEY]));
       }catch(e){}
       toast('已恢复, 正在重载');
-      setTimeout(function(){ location.reload(); }, 600);
+      /* BUG 修复: 页面是 loadDataWithBaseURL("https://localhost/") 载入的,
+         location.reload() 会去请求那个根本不存在的地址 -> ERR_CONNECTION_REFUSED 白屏.
+         正确做法是让原生重新 loadApp() 再放一遍内置页面.
+         没有原生桥时退回"重画当前页", 不刷新文档. */
+      setTimeout(function(){
+        try{
+          if(HASNATIVE && window.HzNative.reloadApp){ window.HzNative.reloadApp(); return; }
+        }catch(e){}
+        try{ location.replace(location.href); }catch(e2){ paint(); }
+      }, 600);
     });
   };
   if($('setClear')) $('setClear').onclick = function(){
