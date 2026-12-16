@@ -337,7 +337,10 @@ button:disabled{opacity:.4;cursor:default}
 .li-d .kv{border-bottom:0;padding:2px 0;font-size:11.5px}
 .pw{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:6px;background:var(--bg-inset);
   border:1px solid var(--border);margin-bottom:6px;cursor:pointer}
-.pw.on{border-color:var(--accent)}
+/* 第 233 轮(用户反馈): 选中态原来只有 1px 淡蓝边框, 几乎看不出来.
+   改成淡蓝底 + 主色边框 + 主色文字, 一眼就能看出选中了哪一个. */
+.pw.on{background:var(--acc-soft);border-color:var(--accent)}
+.pw.on .pw-n{color:var(--accent);font-weight:600}
 .pw-n{font-size:13px}
 .pw-p{font-size:11px;color:var(--fg-muted);margin-top:2px}
 .pw-b{flex:none;font-size:10.5px;padding:0 7px;border-radius:99px;background:var(--bg);color:var(--fg-muted);border:1px solid var(--border)}
@@ -518,7 +521,8 @@ body{
 .wc{display:flex;align-items:center;gap:9px;padding:9px 11px;margin-bottom:6px;
   border:1px solid var(--border);border-radius:8px;background:var(--bg-2);cursor:pointer}
 .wc-zero{opacity:.62}
-.wc.on{border-color:var(--accent);background:rgba(88,166,255,.14)}
+/* 选中态统一用 --acc-soft(跟随主题), 不再硬编码某个主题的蓝色 */
+.wc.on{border-color:var(--accent);background:var(--acc-soft)}
 .wc.on .wc-n{color:var(--accent)}
 .wc-n{font-size:13px;font-weight:600;color:var(--fg)}
 .wc-s{font-size:11px;color:var(--fg-muted);margin-top:2px}
@@ -526,6 +530,26 @@ body{
 .wsum-l{font-size:13.5px;color:var(--fg-muted)}
 .wsum-v{font-size:23px;font-weight:700;color:var(--accent);letter-spacing:.4px}
 .wc-b{flex:none;font-size:14px;font-weight:700;color:var(--accent)}
+
+/* 扫码历史折叠头: 与 .subfold>.sf-h 同一手感(整行可点, 右侧给动作词) */
+.wm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 11px;margin-bottom:8px;border-radius:7px;cursor:pointer;
+  background:var(--bg-inset);border:1px solid var(--border)}
+.wm-head-t{font-size:13px;font-weight:600;color:var(--fg)}
+.wm-head-i{font-size:11.5px;color:var(--accent);flex:none}
+/* 机器卡片: 整块可点, 有按下反馈, 用户点哪里都算 */
+/* 第 236 轮: 历史行改成"主体 + 右侧按钮 + 底部折叠明细"三段式,
+   与开水页机器卡同一套 kv 排版. 竖排 flex 让折叠区能占满整行宽度. */
+.wm-card{cursor:pointer;transition:background .12s;display:block;padding:9px 11px}
+.wm-card>.wc-main{min-width:0}
+.wm-card>.wc-act{display:flex;gap:6px;margin-top:8px}
+.wm-card>.wc-act .wm-go{flex:1}
+.wm-card>.wc-det{margin-top:8px}
+.wm-card:active{background:var(--bg-inset)}
+/* "去接水"做成小号主按钮, 比一行小字更容易命中 */
+.wm-go{flex:none;min-width:76px;padding:8px 12px;font-size:13px;border-radius:8px}
+/* 删单条历史: 比"去接水"窄, 避免误触(红色边框但面积小) */
+.wm-del{flex:none;min-width:40px;padding:8px 9px;font-size:12px;border-radius:8px;margin-left:6px}
 .scan2-x .btn-b{background:var(--accent-bg);border-color:var(--accent-bg);color:var(--accent-fg)}
 .scan2-x button:active{opacity:.82}
 
@@ -548,7 +572,7 @@ body{
 /* 洗涤程序卡: 每档模式一行, 右侧价格与时长 */
 .wm{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border:1px solid var(--border);
   border-radius:11px;margin-bottom:8px;background:var(--bg-inset);cursor:pointer}
-.wm.on{border-color:var(--accent);background:rgba(88,166,255,.13)}
+.wm.on{border-color:var(--accent);background:var(--acc-soft)}
 .wm.on .wm-n{color:var(--accent)}
 .wm.on .wm-d{color:var(--fg)}
 .wm.on .wm-p{color:var(--accent)}
@@ -1117,6 +1141,16 @@ function nreq(method, url, headers, body){
       };
       try{ window.HzNative.http(id, method, url, JSON.stringify(headers), body || ''); }
       catch(e){ delete window.__hzCb[id]; resolve({ status: 0, text: '', err: String(e) }); }
+      /* 第 227 轮: 超时兜底.
+         原生 HttpTask 在极端情况下(线程池耗尽/服务端 hang/网络切换)可能永不回调,
+         Promise 就会永久 pending -- 表现是"点了按钮什么都不发生", 用户只能杀进程.
+         25 秒后强制 resolve 成失败, 让调用方的 catch/alertBox 能跑起来. */
+      setTimeout(function(){
+        if(window.__hzCb[id]){
+          delete window.__hzCb[id];
+          resolve({ status: 0, text: '', err: 'timeout' });
+        }
+      }, 25000);
     });
   }
   var opt = { method: method, headers: headers };
@@ -1302,10 +1336,14 @@ function mirRestore(){
   try{ all = JSON.parse(window.HzNative.mirrorAll() || '{}'); }catch(e){ return 0; }
   if(!all || typeof all !== 'object') return 0;
   /* 第二层: 原生副本也空(通常是卸载重装过), 去公共目录的备份文件里找 */
+  /* BUG 修复: 原来只判 all[kk] 是否存在. 但原生镜像里常常存着"空快照"
+     ({"water":[],"laundry":[]}), 它存在却没有任何数据, 于是公共目录里的真实备份
+     永远补不进来 -- 用户装了新机/清了数据后点恢复, 界面说"回填了 1 项"(那 1 项是协议),
+     账号库却还是 0 个. 现在把"存在但为空"也算作缺失. */
   var need = false;
   for(var q=0;q<3;q++){
     var kk = [ACC_KEY, TERMS_KEY, AL_KEY][q];
-    if(!all[kk]){ need = true; break; }
+    if(!all[kk] || mirEmpty(kk, all[kk])){ need = true; break; }
   }
   if(need && window.HzNative.dumpRead){
     var raw = '';
@@ -1316,7 +1354,8 @@ function mirRestore(){
       if(dj && typeof dj === 'object'){
         for(var j=0;j<3;j++){
           var kj = [ACC_KEY, TERMS_KEY, AL_KEY][j];
-          if(!all[kj] && dj[kj]) all[kj] = dj[kj];
+          /* 同上: 空快照也要让备份覆盖, 否则恢复永远是空转. */
+          if(dj[kj] && (!all[kj] || mirEmpty(kj, all[kj]))) all[kj] = dj[kj];
         }
         log('发现公共目录备份, 正在用于回填', 's');
       }
@@ -1345,7 +1384,11 @@ var STORE_OK = (function(){
   try{ localStorage.setItem('hz_probe','1'); localStorage.removeItem('hz_probe'); return true; }
   catch(e){ return false; }
 })();
-var ACC = { water:[], laundry:[], curWater:null, curLaundry:null, theme:'light' };
+/* 第 223 轮: wmach = 饮水机扫码历史, wbill = 接水账单历史.
+   两者都挂在 ACC 上, 复用 accSave() 的三层落地(localStorage + 原生镜像 + 公共目录备份),
+   不再另起一套存储. 胖乖官方没有接口可查历史, 账单只能自己记. */
+var ACC = { water:[], laundry:[], curWater:null, curLaundry:null, theme:'light',
+            wmach:[], wbill:[] };
 
 function accLoad(){
   try{
@@ -1354,6 +1397,15 @@ function accLoad(){
     if(Array.isArray(o.laundry)) ACC.laundry = o.laundry;
     if(o.curWater) ACC.curWater = o.curWater;
     if(o.curLaundry) ACC.curLaundry = o.curLaundry;
+    /* 第 223 轮: 扫码历史与接水账单. 老版本没有这两个字段, 缺省保持空数组. */
+    if(Array.isArray(o.wmach)) ACC.wmach = o.wmach;
+    if(Array.isArray(o.wbill)) ACC.wbill = o.wbill;
+    /* 第 226 轮: 清掉已废弃的主页折叠键.
+       主页列表改成"会话内记忆"后, 这个键不再被读取; 留着只会让后来的人
+       误以为它仍生效(我自己第一版就是这么被误导的). */
+    if(ACC.fx && ACC.fx.folds && Object.prototype.hasOwnProperty.call(ACC.fx.folds, 'wm:home')){
+      delete ACC.fx.folds['wm:home'];
+    }
     if(o.theme) ACC.theme = o.theme;
     /* 个性化(动效/启动页/折叠)恢复: 之前 accLoad 不读 fx, 一重启全丢 */
     if(o.fx && typeof o.fx === 'object') ACC.fx = o.fx;
@@ -1549,6 +1601,9 @@ function paint(){
     if(page) page.render(host);
     else app.home(host);
   }catch(e){
+    /* 第 227 轮: 渲染失败必须进日志, 否则用户只看到一张没有信息的"渲染失败"卡,
+       而日志页在另一个 tab, 排查时永远对不上号. */
+    try{ log('渲染失败 [' + key + ']: ' + (e && e.message) + ' @ ' + (e && e.stack || '').split('\n')[1], 'e'); }catch(e2){}
     host.innerHTML = '<div class="card"><h2>渲染失败</h2><div class="sub">'
       + esc(e && e.message) + '</div></div>';
   }
@@ -1662,6 +1717,56 @@ function apiForm(path, data){
     return j;
   });
 }
+/* ===== apwork H5 接口 (第 247 轮: 官方真实出水走这里) =====
+   官方扫码后把结果交给 apwork.cn 的 H5 页面, 出水由那套接口完成.
+   userapi.qiekj.com/distributor/unlock 只是兼容层: 它会让机器进入等待状态,
+   但真正出水要靠 apwork 的 waterCreateOrder 拿到 waterWorkingId 才有计费与状态.
+   四个接口的入参严格照搬 F:\DSH工作区\_tools\android\official_qiekj\apwork\index-qie.js
+   与 waterOver.js 的 $.ajax 调用, 少一个字段服务端就返 success:token 或 数据加载失败. */
+var APWORK = 'https://apwork.cn/ewash/api/scanLd/';
+function apwork(path, data){
+  var body = {}, k;
+  for(k in (data||{})) body[k] = data[k];
+  return nreq('POST', APWORK + path, {
+    'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'
+  }, qs(body)).then(function(r){
+    if(!r.status) throw new Error(r.err || 'network');
+    var j = jparse(r.text);
+    if(!j) throw new Error('HTTP ' + r.status + ' 非 JSON');
+    return j;
+  });
+}
+/* scan 响应里 redirectUrl 带的 token 才是 apwork 认的那个, 与 S.token 不是一回事.
+   官方 H5 页面就是从 URL 的 query 里取 token 用的. */
+/* 从 scan 响应的 redirectUrl 里取指定 query 参数.
+   apwork 认的 token 与 hex 区号都只在这个 URL 里, 不在 JSON 字段上. */
+function wApQuery(dev, name){
+  try{
+    var u = (dev && dev.redirectUrl) || '';
+    var q = u.indexOf('?');
+    if(q < 0) return null;
+    var parts = u.slice(q+1).split('&');
+    for(var i=0;i<parts.length;i++){
+      var kv2 = parts[i].split('=');
+      if(kv2[0] === name) return decodeURIComponent(kv2[1] || '');
+    }
+  }catch(e){}
+  return null;
+}
+function wApToken(dev){
+  try{
+    var u = (dev && dev.redirectUrl) || '';
+    var q = u.indexOf('?');
+    if(q < 0) return null;
+    var parts = u.slice(q+1).split('&');
+    for(var i=0;i<parts.length;i++){
+      var kv2 = parts[i].split('=');
+      if(kv2[0] === 'token') return decodeURIComponent(kv2[1] || '');
+    }
+  }catch(e){}
+  return null;
+}
+
 /* 裸表单: 发码专用, 不带 token 与扫描参数 */
 function bareForm(path, data){
   return nreq('POST', BASE+path, {
@@ -1806,8 +1911,784 @@ function pickCode(raw){
 }
 function pickImei(raw){ return pickCode(raw); }
 
+/* ============================================================
+   第 223 轮: 开水界面 / 扫码历史 / 接水账单
+   ------------------------------------------------------------
+   三个需求共用一套数据, 所以放在一处实现:
+     1) 扫码读到机器 -> 直接进「开水」独立界面(与洗衣页对等),
+        不再停在取水主页往下翻;
+     2) 扫过的机器进扫码历史, 点历史直接回到它的开水界面;
+     3) 胖乖官方没有账单接口, 用"接水前后同一张水卡的余额差"生成订单历史.
+
+   数据落在 ACC.wmach / ACC.wbill, 跟随 accSave() 的三层落地
+   (localStorage + 原生镜像 + 公共目录备份), 不另起一套存储.
+   上限: 机器 40 台, 账单 300 条, 超出按时间倒序截断.
+   ============================================================ */
+var WM_MAX = 40;
+var WB_MAX = 300;
+
+/* 记录/更新一台机器的扫码历史. imei 是服务端唯一认的口径, 优先用它当键.
+   同一台机器反复扫不新增行, 只把次数 +1 并挪到最前. */
+function wmTouch(imei, dev){
+  var k = String(imei || S.imei || '');
+  if(!k) return;
+  var d = dev || S.dev || {};
+  var di = d.deviceInfo || {};
+  var rec = {
+    imei: k,
+    shop: String(d.shopName || d.sellerName || d.deviceName || ''),
+    area: String(di.areaName || d.areaName || S.areaName || ''),
+    devName: String(d.deviceName || di.deviceName || ''),
+    press: String(S.press || ''),
+    tel: String(d.shopServiceTel || ''),
+    ts: Date.now(),
+    n: 1
+  };
+  var arr = ACC.wmach = ACC.wmach || [];
+  for(var i = 0; i < arr.length; i++){
+    if(String(arr[i].imei) === k){
+      rec.n = Number(arr[i].n || 1) + 1;
+      /* 旧记录里的字段没变就别丢, 新一次没读到的用旧值补 */
+      if(!rec.shop) rec.shop = arr[i].shop || '';
+      if(!rec.area) rec.area = arr[i].area || '';
+      if(!rec.devName) rec.devName = arr[i].devName || '';
+      if(!rec.press) rec.press = arr[i].press || '';
+      if(!rec.tel) rec.tel = arr[i].tel || '';
+      arr.splice(i, 1);
+      break;
+    }
+  }
+  arr.unshift(rec);
+  if(arr.length > WM_MAX) arr.length = WM_MAX;
+  accSave();
+  log('扫码历史已记: ' + (rec.shop || k.slice(0, 12)) + ' 第 ' + rec.n + ' 次', 's');
+}
+
+/* 第 240 轮(用户要求): "最近"按**最近一次真正接水**算, 不是按最近一次扫码.
+   扫码只是"看了一眼", 接水才是"用了". 用户从历史点进去接了一次水,
+   那一台就该顶到最前面.
+   只在出水真正成交后才调(见 wbFinish), 单纯点进去看一眼不算. */
+function wmMarkUse(imei){
+  var k = String(imei || '');
+  if(!k) return;
+  var arr = ACC.wmach = ACC.wmach || [];
+  for(var i = 0; i < arr.length; i++){
+    if(String(arr[i].imei) === k){
+      arr[i].lastUse = Date.now();
+      /* 提到最前: 数组顺序就是展示顺序, 与 lastUse 保持一致 */
+      var it = arr.splice(i, 1)[0];
+      arr.unshift(it);
+      accSave();
+      log('最近接水已更新: ' + (it.shop || k.slice(0, 12)), 's');
+      return;
+    }
+  }
+}
+
+/* 历史列表的展示顺序: 有 lastUse 的按 lastUse 倒序排在前,
+   没接过水的按扫码时间 ts 倒序排在后面(接了才会往前顶). */
+function wmSorted(){
+  var arr = (ACC.wmach || []).slice();
+  arr.sort(function(a, b){
+    var au = Number(a.lastUse || 0), bu = Number(b.lastUse || 0);
+    if(au || bu) return bu - au;
+    return Number(b.ts || 0) - Number(a.ts || 0);
+  });
+  return arr;
+}
+
+function wmDrop(imei){
+  var k = String(imei || '');
+  var arr = ACC.wmach = ACC.wmach || [];
+  for(var i = 0; i < arr.length; i++){
+    if(String(arr[i].imei) === k){ arr.splice(i, 1); break; }
+  }
+  accSave();
+  paint();
+}
+
+/* 点历史 -> 直接用记下的设备码重读, 读到就进开水界面.
+   不缓存 scan 响应: awToken 是一次性的, 缓存了也没用, 必须现扫. */
+/* 在开水页里原地刷新当前机器的数据(不压栈).
+   与 wmOpen 的区别只有一个: 不调用 openBoilPage.
+   用于开水页的"刷新"按钮, 避免点一次刷新就多一层返回. */
+async function wmReloadInPlace(imei){
+  var k = String(imei || '');
+  if(!k || !S.token) return;
+  S.boilLoad = 'loading';
+  S.boilErr = '';
+  if(PAGE_STACK.length) paint();
+  try{
+    var j = await apiForm('distributor/scan', { reqMap:{ imei:k } });
+    if(j.code !== 0 || !j.data){
+      S.boilLoad = 'err';
+      S.boilErr = 'code=' + j.code + ' ' + (j.msg || '');
+      if(PAGE_STACK.length) paint();
+      return;
+    }
+    var d = j.data;
+    if(d.respCode && d.respCode !== '0000'){
+      S.boilLoad = 'err';
+      S.boilErr = '服务端回 respCode ' + d.respCode
+        + (d.respCode === '0003' ? ' (设备不存在)' : '');
+      if(PAGE_STACK.length) paint();
+      return;
+    }
+    wApplyDev(d);
+    S.boilLoad = 'ok';
+    if(PAGE_STACK.length) paint();
+    toast('已刷新');
+  }catch(e){
+    S.boilLoad = 'err';
+    S.boilErr = String(e && e.message || e);
+    if(PAGE_STACK.length) paint();
+  }
+}
+
+/* 点历史机器 -> 进它的开水界面.
+   第 227 轮: 改成"立刻跳页 + 页面内异步加载".
+   旧版是先 await scan 拿到设备数据才跳页, 网络一慢用户看到的就是"点了没反应";
+   更糟的是 nreq 没有超时, 原生桥不回调时 Promise 永久挂起, 界面就死在那里.
+   现在: 立刻进 pageBoil(它自己会显示"加载中"), 数据回来后再 paint 一次.
+
+   loading 状态放在 S.boilLoad 上, 由 pageBoil 读取. 三种值:
+     'loading' 正在读 / 'ok' 已就绪 / 'err' 读失败(附 S.boilErr 文案). */
+async function wmOpen(imei){
+  var k = String(imei || '');
+  if(!k){ return; }
+  if(!S.token){ alertBox('先登录', '取水要先登录胖乖账号.'); return; }
+  /* BUG 修复: 与 wResolve 保持一致 -- 换机器前必须先结算上一笔.
+     原来只有 wResolve(扫码)结算, 从历史点卡换机器时没结算,
+     正在出水的那笔会被记到新机器头上, 或者干脆丢掉. */
+  wbFinish();
+  wStopPoll();
+  S.imei = k;
+  S.boilLoad = 'loading';
+  S.boilErr = '';
+  openBoilPage();          /* 先跳, 不等网络 */
+  try{
+    var j = await apiForm('distributor/scan', { reqMap:{ imei:k } });
+    if(j.code !== 0 || !j.data){
+      S.boilLoad = 'err';
+      S.boilErr = 'code=' + j.code + ' ' + (j.msg || '')
+        + ' (设备码 ' + k + ')';
+      log('历史机器读不到: ' + S.boilErr, 'e');
+      if(PAGE_STACK.length) paint();
+      return;
+    }
+    var d = j.data;
+    if(d.respCode && d.respCode !== '0000'){
+      S.boilLoad = 'err';
+      S.boilErr = '服务端回 respCode ' + d.respCode
+        + (d.respCode === '0003' ? ' (设备不存在, 可以从历史删掉这条)' : '');
+      log('历史机器不在了: ' + S.boilErr, 'w');
+      if(PAGE_STACK.length) paint();
+      return;
+    }
+    wApplyDev(d);
+    wmTouch(k, d);
+    S.boilLoad = 'ok';
+    log('历史机器已就绪: ' + (d.shopName || k.slice(0, 12)), 's');
+    if(PAGE_STACK.length) paint();
+  }catch(e){
+    S.boilLoad = 'err';
+    S.boilErr = String(e && e.message || e);
+    log('读机器异常: ' + S.boilErr, 'e');
+    if(PAGE_STACK.length) paint();
+  }
+}
+
+/* 账单: 一次接水一条.
+   cost 取 max(轮询算出来的 S_SPENT, 余额差), 因为出水过程中余额可能被别的
+   订单或充值同时改动, 单看差值会偏; 单看 S_SPENT 又会漏掉最后那几升.
+   liters 由花费 / 单价折算, 单价取开阀时那一路的 waterCharge. */
+function wbAdd(rec){
+  var arr = ACC.wbill = ACC.wbill || [];
+  arr.unshift(rec);
+  if(arr.length > WB_MAX) arr.length = WB_MAX;
+  accSave();
+  log('接水账单已记: ' + Number(rec.cost || 0).toFixed(2) + ' 元 / '
+      + (rec.shop || String(rec.imei || '').slice(0, 10) || '-')
+      + ' / 约 ' + Number(rec.liters || 0).toFixed(2) + ' L', 's');
+}
+
+function wbDrop(id){
+  var arr = ACC.wbill = ACC.wbill || [];
+  for(var i = 0; i < arr.length; i++){
+    if(String(arr[i].id) === String(id)){ arr.splice(i, 1); break; }
+  }
+  accSave();
+  paint();
+}
+
+/* 账单按天分组用的键: 本地日期 YYYY-MM-DD */
+function wbDay(ts){
+  var d = new Date(Number(ts) || Date.now());
+  var p = function(n){ return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+/* ============================================================
+   开水界面(pageBoil): 扫码后进入的独立页, 与洗衣的「订单页」对等.
+   ------------------------------------------------------------
+   为什么单独一页而不是留在取水主页:
+     取水主页现在是"账户 + 扫码 + 出水面板 + 优惠折扣"四段纵向堆叠,
+     扫完码要往下划才能看到出水键. 洗衣那边已经把"扫码后直接进订单页"
+     做成默认路径, 这里对齐同一种交互.
+   页面内容只放"这一台机器"的事: 机器信息 / 通道 / 开水 / 本次花费 / 这台机的历史.
+   账户与水区余额留在主页, 不在这里重复.
+   ============================================================ */
+function pageBoil(host){
+  var d = S.dev || {};
+  var di = d.deviceInfo || {};
+  var h = '';
+
+  /* 第 227 轮: 从历史点进来时, 页面先于数据出现.
+     三种状态各有明确界面, 不让用户对着空壳猜. */
+  var load = S.boilLoad || 'ok';
+  if(load === 'loading' || load === 'err'){
+    h += '<div class="card"><h2>这台机器 '
+      + badge(load === 'loading' ? '读取中' : '读取失败',
+              load === 'loading' ? 'warn' : 'bad') + '</h2>';
+    if(load === 'loading'){
+      h += '<div class="empty">正在读取 <b>' + esc(String(S.imei || '').slice(0, 16))
+        + '</b> 的状态...</div>';
+      h += '<div class="sub">一般 1-2 秒. 如果一直停在这里, 多半是网络不通.</div>';
+    }else{
+      h += '<div class="empty">' + esc(S.boilErr || '读不到这台机器') + '</div>';
+      h += '<div class="row" style="margin-top:9px">'
+        + '<button class="btn-p btn-f" id="bRetry">重试</button>'
+        + '<button class="btn-f" id="bScan2">换一台</button></div>';
+      h += '<div class="sub">这台机器可能已下架或码已失效. '
+        + '到"扫码历史"里可以删掉这条记录.</div>';
+    }
+    h += '</div>';
+    host.innerHTML = h;
+    var elE;
+    if((elE = $('bRetry'))) elE.onclick = function(){ wmOpen(S.imei); };
+    if((elE = $('bScan2'))) elE.onclick = function(){ scanPick('water'); };
+    return;
+  }
+
+  /* ===== 1. 机器 =====
+     第 235 轮(用户定稿): 主行只放店铺名(最直观的"这是哪台机"), 下面一行小字给水区,
+     其余全部(编号/贴纸码/报修电话)收进折叠区.
+     之前一轮把"地点"直接改成水区, 用户否掉了 -- 店铺名才是他一眼认得的东西,
+     水区只是补充信息, 所以用小字跟在下面而不是顶掉主行. */
+  var dsN0 = (di.deviceStatus !== undefined) ? Number(di.deviceStatus) : Number(d.deviceStatus);
+  var faultN = (dsN0 === 1 || dsN0 === 2);
+  var shopN = d.shopName || d.sellerName || d.deviceName || di.deviceName || '';
+  var areaN = di.areaName || d.areaName || S.areaName || '';
+  h += '<div class="card"><h2>这台机器 '
+    + badge(boilStateTxt().t, boilStateTxt().c) + '</h2>';
+  /* 两行都用标准 kv, 与下方"状态"等行同一套对齐与字号 --
+     之前用 .sub 小字插在 kv 下面, 字号小一号且不参与 flex 对齐, 视觉上又碎又乱. */
+  h += kv('店铺', shopN || '-');
+  if(areaN) h += kv('水区', areaN);
+  if(faultN){
+    /* 故障必须常驻: 藏起来用户会反复按开水却不知道为什么不出水 */
+    h += kv('状态', '断网故障, 联系商家', 'warn');
+  }
+  /* 第 244 轮(用户反馈: 机器具体信息没地方看了):
+     第 238 轮我把"机器明细"整块删掉, 把编号/贴纸码/报修电话一起删没了 -- 那是错的.
+     这些信息确实不该常驻(占地方), 但必须有地方能查到: 核对机器、报修、对账都要用.
+     现在恢复成折叠区, 默认收起. 与扫码历史的卡片用同一个 subfold 组件,
+     折叠状态存 ACC.fx.folds, 记住用户的选择. */
+  var detB = '';
+  detB += kv('编号', di.deviceId || d.deviceId || d.machineCode || d.deviceCode || '-');
+  if(S.press) detB += kv('机身贴纸码', S.press);
+  detB += kv('设备码', String(S.imei || '-'));
+  if(d.shopServiceTel) detB += kv('报修电话', d.shopServiceTel);
+  if(Number(d.deviceWorkStatus)) detB += kv('工作状态', String(d.deviceWorkStatus));
+  h += '<div class="subfold" data-sf="binfo" data-sfdef="closed">'
+    + '<div class="sf-h" data-sfh="binfo">机器明细</div>'
+    + '<div class="sf-b">' + detB + '</div></div>';
+  h += '<div class="row" style="margin-top:9px">'
+    + '<button class="btn-f" id="bScan">换一台</button>'
+    + '<button class="btn-f" id="bRefresh">刷新</button></div>';
+  h += '</div>';
+
+    /* ===== 2. 余额与扣费卡 ===== */
+  var bal = wCurBal();
+  h += '<div class="card"><h2>可出水余额 '
+    + badge(W.areasLoaded ? '已同步' : '-', W.areasLoaded ? 'on' : '') + '</h2>';
+  if(bal === null){
+    h += '<div class="empty">还没读到水区余额</div>';
+    h += '<div class="row"><button class="btn-f" id="bLoadAreas">读取余额</button></div>';
+  }else{
+    var card = wCardOf(W.curArea);
+    h += '<div class="wsum"><div class="wsum-l">'
+      + esc((card && card.name) || '当前水区') + '</div>'
+      + '<div class="wsum-v">' + bal.toFixed(2) + ' 元</div></div>';
+    var limB = Number((W.waterInit && W.waterInit.balanceLimit) || 0.01);
+    h += '<div class="sub">开阀门槛 ' + limB.toFixed(2) + ' 元'
+      + (bal >= limB ? ', 可以出水.' : ', 余额不够, 先充值.')
+      + '</div>';
+    if(bal < limB){
+      h += '<div class="row" style="margin-top:9px">'
+        + '<button class="btn-b btn-f" id="bRecharge">充值</button></div>';
+    }
+  }
+  h += '</div>';
+
+  /* ===== 3. 通道 + 开水 ===== */
+  h += '<div class="card"><h2>出水通道 <span class="pill">'
+    + (S.pw ? S.pw.length : 0) + ' 个</span>'
+    + '<span id="bAutoAt" style="font-size:11px;font-weight:400;opacity:.55;margin-left:6px">'
+    + (AUTO.at ? ('自动刷新 ' + AUTO.at) : '每 8 秒自动刷新') + '</span></h2>';
+  if(!S.pw || !S.pw.length){
+    h += '<div class="empty">这台机器没返回通道</div>';
+  }else{
+    h += S.pw.map(function(p, i){
+      var busy = Number(p.status) === 2;
+      var nm = wPwName(p, i);
+      var pr = p.waterCharge || p.price || '0.01';
+      return '<div class="pw' + (i === SEL_PW ? ' on' : '') + '" data-bpw="' + i + '">'
+        + '<div style="flex:1;min-width:0"><div class="pw-n">' + esc(nm) + '</div>'
+        + '<div class="pw-p">' + esc(pr) + ' 元/L</div></div>'
+        + '<div class="pw-b' + (busy ? '' : ' on') + '">' + (busy ? '占用' : '空闲') + '</div></div>';
+    }).join('');
+    if(W.waterInit){
+      h += kv('最少余额', (W.waterInit.balanceLimit || 0) + ' 元');
+      h += kv('最大放水', (W.waterInit.maxWater || 0) + ' L');
+    }
+    h += '<div class="sub" style="color:var(--warn,#d29922);margin:8px 0 6px;line-height:1.5">'
+      + '提示: 连续多次点击出水键可能造成饮水机系统短时卡死. 卡住时等约 1 分钟会自动恢复, 不必反复点.</div>';
+    h += '<button class="btn-p" id="wGo" style="width:100%;margin-top:10px;height:auto;'
+      + 'min-height:52px;line-height:1.3;white-space:normal;padding:12px;'
+      + 'font-size:18px;font-weight:700">开水</button>';
+    h += '<div class="sub">出水后按升计费, 放完自动结束并扣款.</div>';
+  }
+  h += '</div>';
+
+  /* ===== 4. 本次出水(只在出水/结算时出现) ===== */
+  if(S.phase === 'running'){
+    var spent9 = Number(S_SPENT || 0);
+    var pr9 = Number((S.pw && S.pw[SEL_PW] && S.pw[SEL_PW].waterCharge) || 0);
+    var lit9 = pr9 > 0 ? (spent9 / pr9) : 0;
+    h += '<div class="card"><h2>出水中 ' + badge('按升计费', 'warn') + '</h2>';
+    h += '<div class="wsum"><div class="wsum-l">本次已花</div>'
+      + '<div class="wsum-v">' + spent9.toFixed(2) + ' 元</div></div>';
+    if(pr9 > 0) h += kv('约放出', lit9.toFixed(2) + ' L');
+    h += kv('单价', pr9.toFixed(2) + ' 元/L');
+    h += kv('基线余额', S_BASE_BAL === null ? '-' : Number(S_BASE_BAL).toFixed(2) + ' 元');
+    h += '<div class="sub">余额连续 36 秒不动就判定放完了, 会自动写进接水账单.</div>';
+    h += '</div>';
+  }
+
+  /* 第 237 轮(用户要求): 扫码历史放在"开水"按钮下面.
+     理由: 开水页是"进这台机 -> 接水 -> 换下一台"的连续操作,
+     历史列表正好承接"换下一台"这个动作, 放这里比放主页少一次跳转. */
+  /* ===== 5. 账单入口 + 这台机器的接水记录 =====
+     第 242 轮(用户要求): "接水账单"和"接水记录"是两件事, 不能混:
+       - 接水账单: 全部记录, 按天汇总(点进去看)
+       - 接水记录: **只筛这台机器**的账单, 默认露最近 10 条, 想全看再点"查看全部"
+     "接水记录下面的全部账单"就是这台机器的全量, 不是全站全量. */
+  var allMine = (ACC.wbill || []).filter(function(b){
+    return String(b.imei) === String(S.imei);
+  });
+  h += '<div class="row" style="margin-top:9px">'
+    + '<button class="btn-f btn-f" id="wBillHis2">接水账单'
+    + ((ACC.wbill || []).length ? (' ' + (ACC.wbill || []).length) : '') + '</button></div>';
+
+  var REC_SHOW = 10;
+  var recOpen = !!W_REC_OPEN;
+  var mine = recOpen ? allMine : allMine.slice(0, REC_SHOW);
+  h += '<div class="card"><h2>接水记录 '
+    + badge(allMine.length + ' 条', allMine.length ? 'on' : '') + '</h2>';
+  if(!allMine.length){
+    h += '<div class="empty">还没在这台机器上接过水</div>';
+  }else{
+    h += '<div class="sub" style="margin-bottom:6px">只列这台机器的记录.</div>';
+    h += mine.map(wbItem).join('');
+    if(allMine.length > REC_SHOW){
+      h += '<div class="row" style="margin-top:9px">'
+        + '<button class="btn-f" id="bRecMore">'
+        + (recOpen ? '收起' : ('查看全部 ' + allMine.length + ' 条')) + '</button></div>';
+    }
+  }
+  h += '</div>';
+
+  host.innerHTML = h;
+
+  var el;
+  if((el = $('bScan'))) el.onclick = function(){ scanPick('water'); };
+  if((el = $('bRefresh'))) el.onclick = function(){
+    /* BUG 修复: 原来调 wmOpen, 而 wmOpen 会 openBoilPage -> 在开水页里再压一层.
+       现在叫一个"只刷新数据不动栈"的版本. */
+    if(S.imei) wmReloadInPlace(S.imei); else wLoadAreas();
+  };
+  if((el = $('bLoadAreas'))) el.onclick = function(){ wLoadAreas(); };
+  if((el = $('bRecharge'))) el.onclick = wRecharge;
+  if((el = $('wGo'))) el.onclick = wUnlock;
+
+  /* 第 242 轮: 本页不再有扫码历史列表, 相关绑定移除. */
+  if((el = $('wBillHis2'))) el.onclick = function(){
+    pushPage({ title:'接水账单', sub:'按余额差记账, 官方无此接口', render: pageWBills });
+  };
+if((el = $('bRecMore'))) el.onclick = function(){
+    /* 接水记录展开/收起(本次会话有效, 重启回到只露 10 条) */
+    W_REC_OPEN = !W_REC_OPEN;
+    paint();
+  };
+  Array.prototype.forEach.call(host.querySelectorAll('[data-bpw]'), function(nd){
+    nd.onclick = function(){ SEL_PW = Number(nd.getAttribute('data-bpw')); paint(); };
+  });
+  /* 进出开水页都挂自动刷新; 里面判了 timer 已存在就 return, 幂等. */
+  wAutoPollPw();
+}
+
+/* 开水页顶部状态词: 优先看本次出水相位, 其次看机器自身状态. */
+function boilStateTxt(){
+  if(S.phase === 'running') return { t: '出水中', c: 'warn' };
+  var d = S.dev;
+  if(!d) return { t: '未读设备', c: '' };
+  var di = d.deviceInfo || {};
+  /* deviceStatus 的来源有两处, 优先级不能搞反:
+     S.devStatus 是 8 秒轮询刚刷到的值(最新), scan 响应里的 d.deviceStatus 是扫码那一刻的值.
+     先取轮询值, 没有才退回扫码值. 写反了状态会永远停在扫码那一刻. */
+  var ds = (S.devStatus !== undefined && S.devStatus !== null)
+    ? Number(S.devStatus)
+    : ((di.deviceStatus !== undefined) ? Number(di.deviceStatus) : Number(d.deviceStatus));
+  if(ds === 1 || ds === 2) return { t: '断网故障', c: 'bad' };
+  var w = Number(d.deviceWorkStatus);
+  if(w === 2) return { t: '使用中', c: 'warn' };
+  if(w === 1) return { t: '空闲可用', c: 'on' };
+  return { t: '已读取', c: 'on' };
+}
+
+/* 账单条目: 开水页与账单页共用一份渲染, 免得两处慢慢长得不一样. */
+function wbItem(b){
+  var t = new Date(Number(b.ts) || Date.now());
+  var p = function(n){ return (n < 10 ? '0' : '') + n; };
+  var hm = p(t.getHours()) + ':' + p(t.getMinutes());
+  var s = '<div class="li" style="cursor:default">'
+    + '<div class="li-t"><span>' + esc(b.shop || '饮水机') + '</span>'
+    + '<b>' + Number(b.cost || 0).toFixed(2) + ' 元</b></div>'
+    + '<div class="li-s">' + hm + ' | ' + (Number(b.liters || 0) > 0
+        ? '约 ' + Number(b.liters).toFixed(2) + ' L' : '用量未测')
+    + ' | ' + esc(b.chan || '通道') + '</div>';
+  if(b.balBefore !== null && b.balBefore !== undefined){
+    s += '<div class="li-s" style="opacity:.75">余额 '
+      + Number(b.balBefore).toFixed(2) + ' -> ' + Number(b.balAfter || 0).toFixed(2) + ' 元</div>';
+  }
+  return s + '</div>';
+}
+
+/* 接水账单页: 按天分组, 顶部汇总本周与总计. */
+function pageWBills(host){
+  var arr = ACC.wbill || [];
+  var h = '';
+  var total = 0, today = 0;
+  var todayKey = wbDay(Date.now());
+  arr.forEach(function(b){
+    var co = Number(b.cost || 0);
+    total += co;
+    if(wbDay(b.ts) === todayKey) today += co;
+  });
+
+  h += '<div class="card"><h2>接水账单 ' + badge(arr.length + ' 条', '') + '</h2>';
+  h += '<div class="wsum"><div class="wsum-l">累计花费</div>'
+    + '<div class="wsum-v">' + total.toFixed(2) + ' 元</div></div>';
+  h += kv('今天', today.toFixed(2) + ' 元');
+  h += '<div class="sub">数据来源: 每次接水前后同一张水卡的余额差. '
+    + '胖乖官方没有账单接口, 所以这里只记本机接过的水; '
+    + '换手机或在别的设备接的水不在里面.</div>';
+  h += '</div>';
+
+  if(!arr.length){
+    h += '<div class="card"><div class="empty">还没有接水记录. 扫一台饮水机的码, 接一次水就会自动记一笔.</div></div>';
+    host.innerHTML = h;
+    return;
+  }
+
+  /* 按天分组: 同一天的账单收进一张卡, 卡片标题是日期与当天合计. */
+  var groups = [], curKey = null;
+  arr.forEach(function(b){
+    var k = wbDay(b.ts);
+    if(k !== curKey){ curKey = k; groups.push({ day: k, items: [], sum: 0 }); }
+    var g = groups[groups.length - 1];
+    g.items.push(b);
+    g.sum += Number(b.cost || 0);
+  });
+
+  groups.forEach(function(g){
+    var label = (g.day === todayKey) ? ('今天 ' + g.day) : g.day;
+    h += '<div class="card"><h2>' + esc(label)
+      + '<span class="pill" style="margin-left:auto">' + g.sum.toFixed(2) + ' 元</span></h2>';
+    h += g.items.map(wbItem).join('');
+    h += '</div>';
+  });
+
+  h += '<div class="card"><h2>管理</h2>';
+  h += '<div class="row"><button class="btn-r btn-f" id="wbClear">清空账单</button></div>';
+  h += '<div class="sub">清空只影响本机记录, 不影响胖乖账户余额.</div></div>';
+
+  host.innerHTML = h;
+  var el;
+  if((el = $('wbClear'))) el.onclick = function(){
+    confirmBox('清空接水账单', '这 ' + arr.length + ' 条记录会全部删除, 不能恢复.',
+      '清空', function(){
+        ACC.wbill = [];
+        accSave();
+        paint();
+      });
+  };
+}
+
+/* 扫码历史页: 扫过的机器列表, 点一行回到它的开水界面. */
+/* 扫码历史页: 默认展开, 只显示最近 3 台, 其余折叠.
+   第 224 轮用户要求: 列表直接摊开(不要先点一次才看见), 但别让长列表把页面撑爆;
+   3 台够覆盖"今天刚去过的地方", 再多说明是回头客, 折叠即可.
+   折叠态用 ACC.fx.folds 记住, 与页面其它折叠卡同一套机制(键前缀 wm:). */
+var WM_SHOW = 3;
+/* 主页机器列表的展开态. 只活在内存里: 用户收起后本次会话保持收起,
+   重启应用回到默认展开(true). 刻意不写 ACC.fx.folds. */
+var W_HOME_OPEN = false;
+/* 开水页"接水记录"的展开态: 默认 false = 只露最近 10 条. */
+var W_REC_OPEN = false;
+
+function pageWMach(host){
+  var arr = ACC.wmach || [];
+  var h = '<div class="card"><h2>扫码历史 ' + badge(arr.length + ' 台', arr.length ? 'on' : '') + '</h2>';
+  if(!arr.length){
+    h += '<div class="empty">还没有扫过的机器. 扫一次饮水机的码就会记在这里.</div>';
+    h += '</div>';
+    host.innerHTML = h;
+    return;
+  }
+  h += '<div class="sub">点一台直接进它的开水界面, 不用再扫一次码.</div>';
+  h += '</div>';
+
+  var key = 'wm:list';
+  /* 缺省展开: 只有用户主动收起过才是 false */
+  var open = ACC.fx && ACC.fx.folds ? (ACC.fx.folds[key] !== false) : true;
+  var shown = open ? arr.slice(0, WM_SHOW) : [];
+  var rest = arr.length - shown.length;
+
+  h += '<div class="card">';
+  /* 头部可点: 展开/收起整块列表 */
+  h += '<div class="wm-head" data-wmtoggle="1">'
+    + '<span class="wm-head-t">' + (open ? '最近扫过的机器' : '展开扫码历史 (' + arr.length + ' 台)') + '</span>'
+    + '<span class="wm-head-i">' + (open ? '收起' : '展开') + '</span></div>';
+
+  if(open){
+    h += shown.map(function(m, i){ return wmRow(m, i, true); }).join('');
+
+    if(rest > 0){
+      /* 剩下的折叠起来. 单独一层, 避免与"整块收起"混在一起 */
+      var moreKey = 'wm:more';
+      var moreOpen = ACC.fx && ACC.fx.folds ? (ACC.fx.folds[moreKey] === true) : false;
+      h += '<div class="row" style="margin-top:7px">'
+        + '<button class="btn-f" id="wmMore">'
+        + (moreOpen ? '收起其余 ' + rest + ' 台' : '展开其余 ' + rest + ' 台')
+        + '</button></div>';
+      if(moreOpen){
+        h += arr.slice(WM_SHOW).map(function(m, k){ return wmRow(m, k + WM_SHOW, true); }).join('');
+      }
+    }
+  }
+  h += '</div>';
+
+  h += '<div class="card"><h2>管理</h2>';
+  h += '<div class="row"><button class="btn-r btn-f" id="wmClear">清空历史</button></div>';
+  h += '<div class="sub">只清本机列表, 不影响胖乖账户.</div></div>';
+
+  host.innerHTML = h;
+
+  var el;
+  /* 整块展开/收起 */
+  Array.prototype.forEach.call(host.querySelectorAll('[data-wmtoggle]'), function(nd){
+    nd.onclick = function(){
+      ACC.fx = ACC.fx || {};
+      ACC.fx.folds = ACC.fx.folds || {};
+      ACC.fx.folds[key] = !(ACC.fx.folds[key] !== false);
+      fxSave();
+      paint();
+    };
+  });
+  if((el = $('wmMore'))) el.onclick = function(){
+    ACC.fx = ACC.fx || {};
+    ACC.fx.folds = ACC.fx.folds || {};
+    ACC.fx.folds['wm:more'] = !(ACC.fx.folds['wm:more'] === true);
+    fxSave();
+    paint();
+  };
+  Array.prototype.forEach.call(host.querySelectorAll('[data-wm]'), function(nd){
+    nd.onclick = function(ev){
+      /* 点在删除按钮上时不进开水页(delete 自己处理) */
+      if(ev && ev.target && ev.target.getAttribute && ev.target.getAttribute('data-wmdel') !== null) return;
+      var m = arr[Number(nd.getAttribute('data-wm'))];
+      if(m) wmOpen(m.imei);
+    };
+  });
+  Array.prototype.forEach.call(host.querySelectorAll('[data-wmdel]'), function(nd){
+    nd.onclick = function(ev){
+      if(ev && ev.stopPropagation) ev.stopPropagation();
+      var idx = Number(nd.getAttribute('data-wmdel'));
+      var mm = arr[idx];
+      if(!mm) return;
+      confirmBox('删掉这条记录',
+        '把 <b>' + esc(mm.shop || mm.imei) + '</b> 从扫码历史里移除.'
+        + '<br>只是本机列表, 不影响胖乖账户与已记的接水账单.',
+        '删除', function(){
+          ACC.wmach.splice(idx, 1);
+          accSave();
+          paint();
+          toast('已删除');
+        });
+    };
+  });
+  if((el = $('wmClear'))) el.onclick = function(){
+    confirmBox('清空扫码历史', '这 ' + arr.length + ' 台机器的记录会全部删除.',
+      '清空', function(){
+        ACC.wmach = [];
+        if(ACC.fx && ACC.fx.folds) delete ACC.fx.folds['wm:more'];
+        accSave();
+        paint();
+      });
+  };
+}
+
+/* 历史行渲染: 与取水主页水卡同一套 wc 样式, 视觉上不新造一套 */
+function wmRow(m, i, delAllowed){
+  var t = new Date(Number(m.ts) || Date.now());
+  var p = function(n){ return (n < 10 ? '0' : '') + n; };
+  var when = p(t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes());
+  var cnt = (ACC.wbill || []).filter(function(b){
+    return String(b.imei) === String(m.imei);
+  }).length;
+  var canDel = !!delAllowed;
+  /* 第 238 轮(用户要求): 去掉"明细"折叠.
+     折叠头看着像入口, 点它还会被整卡的 onclick 抢去跳页, 是纯粹的干扰.
+     历史行只保留最有用的三样: 店铺 / 水区 / 最近时间 + 接水次数, 右侧一个去接水. */
+  /* 第 241 轮: data-wm 直接放 imei, 不放数组下标.
+     列表是 wmSorted() 排过序的副本, 下标对不上原数组, 点下去取到错机器甚至取不到,
+     表现就是"点了去接水没反应". 用 imei 做主键, 与 wmDrop / wmMarkUse 一致. */
+  var imeiK = String(m.imei || '');
+  return '<div class="wc wm-card" data-wm="' + esc(imeiK) + '">'
+    + '<div class="wc-main">'
+    + kv('店铺', m.shop || m.devName || '饮水机')
+    + (m.area ? kv('水区', m.area) : '')
+    + '<div class="wc-s">' + when
+    + (cnt ? ' | 接过 ' + cnt + ' 次' : '')
+    + (Number(m.n) > 1 ? ' | 扫过 ' + m.n + ' 次' : '')
+    + '</div>'
+    + '</div>'
+    + '<div class="wc-act">'
+    + '<button class="btn-p wm-go" data-wm="' + esc(imeiK) + '">去接水</button>'
+    + (canDel ? ('<button class="btn-r wm-del" data-wmdel="' + esc(imeiK) + '">删</button>') : '')
+    + '</div>'
+    + '</div>';
+}
+
+/* 打开开水界面: 与洗衣页改成"扫码后直接进订单页"是同一个交互决定. */
+function openBoilPage(){
+  try{
+    pushPage({ title:'开水',
+      sub: (S.dev && (S.dev.shopName || S.dev.deviceName)) || '胖乖饮水机',
+      render: pageBoil });
+  }catch(e){
+    log('打开开水界面失败: ' + e.message, 'e');
+    paint();
+  }
+}
+
+/* 把 scan 响应落成运行时状态.
+   第 223 轮从 wResolve 里原样抽出来: 首次扫码与点扫码历史都要走这一套,
+   复制成两份必然慢慢分叉(a区余额串到b区的教训已经吃过一次). */
+function wApplyDev(d){
+  S.dev = d;
+  S.bizToken = d.bizToken || d.token || null;
+  if(d.accountInfo) S.accountId = d.accountInfo.accountId;
+  /* 机器在哪个区: 只有 deviceInfo.merchantAreaId 是机器自己的区.
+     accountInfo.areaId 是账号主区, 拿它当机器区会把'这台机器的区'标到别的卡上,
+     同区校验也跟着错 -- 这就是'北区的钱被当成中区'的一半原因. */
+  if(d.deviceInfo && d.deviceInfo.merchantAreaId){
+    S.areaId = d.deviceInfo.merchantAreaId;
+    S.areaName = d.deviceInfo.areaName || null;
+  }else if(d.areaInfo && d.areaInfo.areaId){
+    S.areaId = d.areaInfo.areaId;
+    S.areaName = d.areaInfo.areaName || null;
+  }else if(d.accountInfo && d.accountInfo.areaId){
+    S.areaId = d.accountInfo.areaId;
+    S.areaName = null;
+  }
+  if(d.deviceInfo) S.washerId = d.deviceInfo.washerId;
+  /* 回显机身贴纸码, 让用户能核对扫的是不是眼前这台. */
+  if(d.deviceInfo && d.deviceInfo.macAddress){
+    /* 第 247 轮: 原始 macAddress 必须留着. apwork 的 waterCreateOrder
+       用的是这个原值(0QHJM0041683 这种), 不是转出来的贴纸码 02-0041683.
+       S.press 只是显示给人核对的, 发给服务端会被判参数不正确. */
+    S.macAddress = String(d.deviceInfo.macAddress);
+    S.press = macToPress(d.deviceInfo.macAddress);
+    if(S.press) log('机身贴纸码 ' + S.press + ' 对应 macAddress ' + d.deviceInfo.macAddress, 's');
+  }
+  /* merchantId 留一份: apwork 的 waterCreateOrder 要它.
+     注意 deviceInfo.merchantAreaId 是数字区号(4893), apwork 要的是 hex 的
+     MERCHANT_AREA_ID(A0A7165F...), 那个只在 redirectUrl 的 washerAreaId 里.
+     传错了服务端直接 code:1 参数不正确 -- 这是踩过的坑. */
+  if(d.deviceInfo && d.deviceInfo.merchantId) S.merchantId = String(d.deviceInfo.merchantId);
+  if(d.shopId && !S.merchantId) S.merchantId = String(d.shopId);
+  S.merchantAreaHex = wApQuery(d, 'washerAreaId') || S.merchantAreaHex || null;
+  /* 字段名以实测为准: 通道列表可能是 passagewayList / waterPassageways 两种拼法. */
+  S.pw = d.passagewayList || d.waterPassageways || d.passageways || [];
+  /* 默认通道: 优先可用(status!=2)里单价最低的那路, 而不是永远第 0 路. */
+  SEL_PW = 0;
+  var _best = -1, _bp = Infinity;
+  S.pw.forEach(function(p, i){
+    if(Number(p.status) === 2) return;
+    var pr = Number(p.waterCharge);
+    if(!(pr >= 0)) pr = Infinity;
+    if(pr < _bp){ _bp = pr; _best = i; }
+  });
+  if(_best >= 0) SEL_PW = _best;
+  /* 多卡余额: accountShare 是这个账号在多个水区的预付卡. */
+  W.share = (d.accountShare && d.accountShare.length) ? d.accountShare : null;
+  try{
+    if(W.share && W.share.length){
+      log('accountShare 字段: ' + Object.keys(W.share[0]).join(','), 's');
+      W.share.forEach(function(cc, ci){
+        log('accountShare[' + ci + ']: ' + JSON.stringify(cc).slice(0, 260), 's');
+      });
+    }else{
+      log('accountShare 为空, 这台设备没有多区余额信息', 'w');
+    }
+    if(d.areaInfo) log('设备区 areaInfo: ' + JSON.stringify(d.areaInfo).slice(0, 200), 's');
+  }catch(eSh){}
+  W.waterInit = d.waterInit || null;
+  W.isShare = !!(d.accountInfo && d.accountInfo.isShare === 1);
+  /* 关键: 用区名把两套 id 接起来(accountShare 的 areaId <-> waterAreaList 的 MERCHANT_AREA_ID). */
+  wBindChargeIds();
+  /* 扫完就该能直接出水: 机器所在区优先, 其次余额最多的那张. */
+  if(W.share && W.share.length){
+    var auto0 = wAutoCard();
+    if(auto0){
+      W.curArea = auto0.areaId;
+      var pk0 = String(auto0.areaId);
+      W.share.forEach(function(cc){ cc.isChoose = (String(cc.areaId) === pk0); });
+      try{ localStorage.setItem('hz_wcur', pk0); }catch(e){}
+      log('自动选中水卡 ' + (auto0.name || auto0.areaId)
+          + ', 余额 ' + Number(auto0.total || 0).toFixed(2) + ' 元'
+          + (S.areaId !== null && S.areaId !== undefined
+             && String(auto0.chargeId) === String(S.areaId) ? ' (机器就在这个区)' : ''), 's');
+    }else{
+      W.curArea = null;
+      W.share.forEach(function(cc){ cc.isChoose = false; });
+      log('这张码关联 ' + W.share.length + ' 张水卡, 但都没有余额, 出水前要充值', 'w');
+    }
+  }
+  log('设备: '+(d.shopName||d.sellerName||'-')+' / '
+      +((d.deviceInfo&&d.deviceInfo.areaName)||d.areaName||'-')
+      +' (机器区 '+(S.areaId===null||S.areaId===undefined?'-':S.areaId)+')', 's');
+  log('余额 totalBalance='+(d.totalBalance||0)+' respCode='+(d.respCode||'-'));
+}
+
 async function wResolve(){
-  wStopPoll(); /* 换设备前先停掉上一台的轮询, 避免失败后残留 */
+  /* 换设备前先停掉上一台的轮询; 若它还在出水, 先把那一笔结算掉,
+     否则这台机接的水会被记到下一条账单上(或干脆丢掉). */
+  wbFinish();
+  wStopPoll();
   var rawIn = String(($('wQrc') && $('wQrc').value) || '');
   var imei = pickCode(rawIn);
   if(!imei){
@@ -1844,87 +2725,19 @@ async function wResolve(){
         + '确认码有没有抄错, 或者这台机器不是胖乖的.');
       return;
     }
-    S.dev = d;
-    S.bizToken = d.bizToken || d.token || null;
-    if(d.accountInfo) S.accountId = d.accountInfo.accountId;
-    /* areaInfo 实测是 undefined, 真正的电荷区在 accountInfo.areaId 或 accountShare 里. */
-    /* 机器在哪个区: 只有 deviceInfo.merchantAreaId 是机器自己的区.
-       accountInfo.areaId 是账号主区, 拿它当机器区会把'这台机器的区'标到别的卡上,
-       同区校验也跟着错 -- 这就是'北区的钱被当成中区'的一半原因. */
-    if(d.deviceInfo && d.deviceInfo.merchantAreaId){
-      S.areaId = d.deviceInfo.merchantAreaId;
-      S.areaName = d.deviceInfo.areaName || null;
-    }else if(d.areaInfo && d.areaInfo.areaId){
-      S.areaId = d.areaInfo.areaId;
-      S.areaName = d.areaInfo.areaName || null;
-    }else if(d.accountInfo && d.accountInfo.areaId){
-      S.areaId = d.accountInfo.areaId;
-      S.areaName = null;
+    /* 解析交给 wApplyDev, 与点扫码历史走同一条路. */
+    wApplyDev(d);
+    /* 第 223 轮: 扫过就记历史, 并直接进开水界面(不再停主页往下翻). */
+    wmTouch(imei, d);
+    /* BUG 修复: 如果当前已经在开水页(用户在页内点"换一台"), 不能再 push 一层,
+       否则栈变成 [开水, 开水], 用户要按两次返回才出得去.
+       已经是开水页时只刷新当前页即可. */
+    var top = PAGE_STACK.length ? PAGE_STACK[PAGE_STACK.length - 1] : null;
+    if(top && top.title === '开水'){
+      paint();
+    }else{
+      openBoilPage();
     }
-    if(d.deviceInfo) S.washerId = d.deviceInfo.washerId;
-    /* 回显机身贴纸码, 让用户能核对扫的是不是眼前这台. */
-    if(d.deviceInfo && d.deviceInfo.macAddress){
-      S.press = macToPress(d.deviceInfo.macAddress);
-      if(S.press) log('机身贴纸码 ' + S.press + ' 对应 macAddress ' + d.deviceInfo.macAddress, 's');
-    }
-    S.pw = d.passagewayList || d.passageways || d.waterPassageways || [];
-    /* 默认通道: 优先可用(status!=2)里单价最低的那路, 而不是永远第 0 路. */
-    SEL_PW = 0;
-    var _best = -1, _bp = Infinity;
-    S.pw.forEach(function(p, i){
-      if(Number(p.status) === 2) return;
-      var pr = Number(p.waterCharge);
-      if(!(pr >= 0)) pr = Infinity;
-      if(pr < _bp){ _bp = pr; _best = i; }
-    });
-    if(_best >= 0) SEL_PW = _best;
-    /* 多卡余额: accountShare 是这个账号在多个水区的预付卡, 全部收下来, 由用户切换. */
-    W.share = (d.accountShare && d.accountShare.length) ? d.accountShare : null;
-    /* 取证: accountShare 与 getWaterAreaList 是两套数据, 字段名可能不同.
-       把 key 与值原样打出来, 才能判明"1.08 到底挂在哪套数据的哪个区名下". */
-    try{
-      if(W.share && W.share.length){
-        log('accountShare 字段: ' + Object.keys(W.share[0]).join(','), 's');
-        W.share.forEach(function(c, ci){
-          log('accountShare[' + ci + ']: ' + JSON.stringify(c).slice(0, 260), 's');
-        });
-      }else{
-        log('accountShare 为空, 这台设备没有多区余额信息', 'w');
-      }
-      if(d.areaInfo) log('设备区 areaInfo: ' + JSON.stringify(d.areaInfo).slice(0, 200), 's');
-    }catch(eSh){}
-    W.waterInit = d.waterInit || null;
-    W.isShare = !!(d.accountInfo && d.accountInfo.isShare === 1);
-    /* 关键: 用区名把两套 id 接起来.
-       accountShare 给的是出水用的数字 areaId + areaName;
-       waterAreaList 给的是充值用的 hex MERCHANT_AREA_ID + WASHER_AREA_NAME.
-       同名即同区. 绝不按列表位置配对 -- 顺序不一致就会把 A 区的钱记到 B 区. */
-    wBindChargeIds();
-    /* 扫完就该能直接出水, 不让用户先选卡.
-       规则: 机器所在区优先(服务端按设备区校验), 其次余额最多的那张.
-       手动点水卡仍可改选, 但默认一定已经落在能出水且有余额的那张上. */
-    if(W.share && W.share.length){
-      var auto0 = wAutoCard();
-      if(auto0){
-        W.curArea = auto0.areaId;
-        var pk0 = String(auto0.areaId);
-        W.share.forEach(function(c){ c.isChoose = (String(c.areaId) === pk0); });
-        try{ localStorage.setItem('hz_wcur', pk0); }catch(e){}
-        log('自动选中水卡 ' + (auto0.name || auto0.areaId)
-            + ', 余额 ' + Number(auto0.total || 0).toFixed(2) + ' 元'
-            + (S.areaId !== null && S.areaId !== undefined
-               && String(auto0.chargeId) === String(S.areaId) ? ' (机器就在这个区)' : ''), 's');
-      }else{
-        W.curArea = null;
-        W.share.forEach(function(c){ c.isChoose = false; });
-        log('这张码关联 ' + W.share.length + ' 张水卡, 但都没有余额, 出水前要充值', 'w');
-      }
-    }
-    log('设备: '+(d.shopName||d.sellerName||'-')+' / '
-        +((d.deviceInfo&&d.deviceInfo.areaName)||d.areaName||'-')
-        +' (机器区 '+(S.areaId===null||S.areaId===undefined?'-':S.areaId)+')', 's');
-    log('余额 totalBalance='+(d.totalBalance||0)+' respCode='+(d.respCode||'-'));
-    paint();
   }catch(e){ alertBox('读设备异常', esc(e.message)); }
 }
 
@@ -2019,13 +2832,22 @@ function wBindChargeIds(){
     if(Object.prototype.hasOwnProperty.call(idx, k)){ a.chargeId = idx[k]; bound++; }
     else{ a.chargeId = null; }
   });
-  if(W.areas && W.areas.length){
-    log('水卡绑定 ' + bound + '/' + W.areas.length + ' 张(按区名配对 chargeAreaId)',
-        bound === W.areas.length ? 's' : 'w');
-    if(bound < W.areas.length){
-      log('未绑定区名: ' + (W.areas || []).filter(function(a){ return !a.chargeId; })
-          .map(function(a){ return a.name; }).join(' / '), 'w');
-    }
+  /* 第 228 轮: 把"绑定结果"的语义讲清楚, 不再用警告口吻.
+     两套 id 本来就不同源, 强行说"未绑定"会让排查的人以为出了故障:
+       W.areas[i].areaId  = MERCHANT_AREA_ID (hex)  -> 只用于充值页跳转
+       chargeAreaId        = 数字 merchantAreaId    -> 出水时的扣费区
+     scan 响应里有 accountShare 时, 才能按区名把两套接起来;
+     没有 accountShare 时(绝大多数账号), 出水直接走设备区 S.areaId, 功能不受影响. */
+  if(!W.share || !W.share.length){
+    log('水区 ' + (W.areas || []).length + ' 个; 服务端未下发 accountShare, '
+        + '出水扣费区将直接使用设备所在区', 's');
+    return;
+  }
+  log('水卡按区名绑定 ' + bound + '/' + (W.areas || []).length + ' 张',
+      bound === W.areas.length ? 's' : 'w');
+  if(bound < (W.areas || []).length){
+    log('未匹配到 accountShare 的区: ' + (W.areas || []).filter(function(a){ return !a.chargeId; })
+        .map(function(a){ return a.name; }).join(' / '), 'w');
   }
 }
 
@@ -2176,6 +2998,11 @@ async function wLoadBalance(){
 }
 
 var SEL_PW = 0;
+/* apwork 口径的真实用量: 服务端在 queryWaterDeviceStatus 里回 charge/water.
+   有值时结算优先用它们, 比余额差准. 每笔出水在 wStartPoll 重置为 null. */
+var S_SRV_CHARGE = null;
+var S_SRV_WATER = null;
+var S_AWAKE_N = 0;
 /* 出水相位: idle 未出水 / starting 已开阀等起泵 / running 正在出水 / settling 正在结算 */
 if(typeof S !== 'undefined' && S && S.phase === undefined) S.phase = 'idle';
 async function wUnlock(){
@@ -2273,24 +3100,51 @@ async function wUnlock(){
         S.areaId = rd.deviceInfo.merchantAreaId;
         S.areaName = rd.deviceInfo.areaName || S.areaName || null;
       }else if(rd.areaInfo && rd.areaInfo.areaId){ S.areaId = rd.areaInfo.areaId; }
-      if(rd.passagewayList && rd.passagewayList.length){
-        S.pw = rd.passagewayList;
-        /* 通道列表刷新后, SEL_PW 可能越界或指向已变通道: 重选空闲低单价路 */
-        SEL_PW = 0;
-        var _b = -1, _bp = Infinity;
-        S.pw.forEach(function(pp, ii){
-          if(Number(pp.status) === 2) return;
-          var pr = Number(pp.waterCharge); if(!(pr >= 0)) pr = Infinity;
-          if(pr < _bp){ _bp = pr; _b = ii; }
-        });
-        if(_b >= 0) SEL_PW = _b;
-        log('re-scan 通道重选: #' + SEL_PW + ' ' + String(JSON.stringify(S.pw[SEL_PW])).slice(0, 120), 'w');
+      /* BUG 修复(第 247 轮): 服务端实际返回的是 waterPassageways, passagewayList 是 undefined.
+         只认 passagewayList 会让这段永远不执行, S.pw 停留在旧值,
+         通道状态变化(比如刚被占用)就看不到, 出水时才被服务端拒绝. */
+      var rdPw = rd.passagewayList || rd.waterPassageways || rd.passageways || null;
+      if(rdPw && rdPw.length){
+        /* BUG 修复(第 248 轮, 用户实测: 选 2 号出水却出了 1 号):
+           这段原来无条件 SEL_PW = 0 再重选, 等于把用户刚点的通道强行改回单价最低那一路.
+           第 247 轮之前它一直是死代码(只认 passagewayList, 服务端给的是 waterPassageways),
+           所以从没暴露; 第 247 轮把字段名修对之后它活了, 立刻把选择重置掉.
+           正确做法: 只刷新通道数据, 用户选的那一路跟着 passagewaySettingId 走.
+           只有原选择不存在了(通道消失或越界)才回落重选. */
+        var keepId = (pw && pw.passagewaySettingId) ? String(pw.passagewaySettingId) : null;
+        S.pw = rdPw;
+        var keepAt = -1;
+        if(keepId){
+          S.pw.forEach(function(pp, ii){
+            if(String(pp.passagewaySettingId) === keepId) keepAt = ii;
+          });
+        }
+        if(keepAt >= 0){
+          SEL_PW = keepAt;
+          /* 用户选的那一路若已被占用, 不能偷偷换路: 静默换路等于"点了 2 号出 1 号".
+             交给下游的占用检查去弹提示, 让用户自己决定换哪路. */
+          log('re-scan 保留用户所选通道 #' + SEL_PW + ' (settingId ' + keepId + ')', 's');
+        }else{
+          SEL_PW = 0;
+          var _b = -1, _bp = Infinity;
+          S.pw.forEach(function(pp, ii){
+            if(Number(pp.status) === 2) return;
+            var pr = Number(pp.waterCharge); if(!(pr >= 0)) pr = Infinity;
+            if(pr < _bp){ _bp = pr; _b = ii; }
+          });
+          if(_b >= 0) SEL_PW = _b;
+          log('re-scan 原通道已不存在, 重选 #' + SEL_PW, 'w');
+        }
       }
     }else{
       log('re-scan 失败: code=' + rs.code + ' ' + (rs.msg || ''), 'e');
     }
   }catch(eS){ log('re-scan 异常: ' + eS.message, 'e'); }
   var awToken = S.bizToken || S.token;
+  /* BUG 修复(第 247 轮): pw 在 re-scan 之前就取了, re-scan 若刷新了通道列表,
+     pw 仍指向旧对象. 必须重取, 否则用错的 passagewaySettingId 出水. */
+  pw = S.pw[SEL_PW] || pw;
+  if(!pw){ alertBox('通道列表为空', '设备返回的通道列表是空的, 没法出水.'); return; }
   /* 官方 Ns() 展平后全是表单字符串: reqMap 内所有值按字符串发送, 数字字段
      (passagewaySettingId/chargeAreaId/useIntegral)一律 String 化 -- 服务端
      Spring 参数绑定对类型敏感, 混发数字会 code=1. */
@@ -2316,63 +3170,94 @@ async function wUnlock(){
         + ' 机器=' + String(req.washerId).slice(0, 12)
         + ' 积分=' + req.useIntegral
         + ' 卡=' + ((curCard && (curCard.name || curCard.areaId)) || '未定'), 'w');
-    var j = await apiForm('distributor/unlock', {
-      reqMap: req,
-      imei: S.imei,
-      distributorType: DIST,
-      scanType: SCAN_T
-    });
-    /* 拆两行, 且 JSON 序列化单独 try: data 里若有循环引用, stringify 会抛错,
-       整条日志就没了 -- 之前真机上 unlock 响应就是这么丢的. */
-    log('unlock resp: code=' + j.code + ' msg=' + String(j.msg || '-'), 'w');
+    /* 第 247 轮: 改用 apwork 的 waterCreateOrder 出水.
+       旧 distributor/unlock 只让机器进等待态, 服务端不算真正开阀, 也没 waterWorkingId,
+       余额永远不动, 账单只能靠差值猜. apwork 这套有完整生命周期:
+       waterCreateOrder -> waterWorkingId -> queryWaterDeviceStatus 轮询真实用量. */
+    var apTok = wApToken(S.dev) || awToken;
+    /* 第 247 轮: apwork 的 waterCreateOrder 要 merchantId / merchantAreaId / chargeAreaId
+       全部是 hex 的 MERCHANT_AREA_ID, 不是数字. userapi 那边给的 merchantId=3486 是数字,
+       直接传过去服务端回 success:"argsError", 不出水也不报具体字段.
+       这三个 hex 值只有 ldCampusDeviceInfo 返回得全, 所以先从它拿. */
+    var apInfo = null;
     try{
-      log('unlock data: ' + JSON.stringify(j.data).slice(0, 300), 'w');
-    }catch(eJ){ log('unlock data 无法序列化: ' + eJ.message, 'w'); }
-    if(j.code===2128 && j.data && j.data.incompleteOrderId){
-      /* 有未支付订单挡路: 取消它(POST /order/cancel)成功后自动重试出水. */
-      var oid = j.data.incompleteOrderId;
-      var ono = j.data.incompleteOrderNo || oid;
-      log('2128 未支付订单挡路: ' + ono, 'w');
-      modal({ title:'有一笔未支付订单挡路',
-        body: '订单 <b>' + esc(ono) + '</b> 还没支付, 服务端不让开新单.'
-          + '<br>取消它就立刻能出水(这笔本来也是要取消的).',
-        actions:[
-          { label:'取消那笔订单并出水', cls:'btn-p', fn:function(){
-              closeModal();
-              apiForm('order/cancel', { orderId: oid }).then(function(r2){
-                if(r2.code===0){
-                  log('挡路订单已取消: ' + ono, 's');
-                  toast('已取消, 重新出水');
-                  wUnlock();
-                }else if(r2.code===3129){
-                  alertBox('那笔订单不能取消',
-                    '服务端说它"已消费". 如果这笔不是你的操作, 去正版 App 订单列表里看.');
-                }else{
-                  alertBox('取消失败', 'code=' + esc(String(r2.code)) + '<br>' + esc(r2.msg || ''));
-                }
-              }).catch(function(e){ alertBox('取消异常', esc(e.message)); });
-            } },
-          { label:'知道了' }
-        ] });
+      apInfo = await apwork('ldCampusDeviceInfo.json', {
+        token: String(apTok),
+        washerId: String(S.washerId),
+        accountId: String(S.accountId)
+      });
+      if(apInfo && apInfo.success !== 'success') apInfo = null;
+    }catch(eIn){ log('apwork 设备信息读取失败: ' + eIn.message, 'w'); }
+    var apDev = (apInfo && apInfo.deviceInfo) || {};
+    var apBacc = (apInfo && apInfo.bussinessAccount) || {};
+    var macAddr = apDev.MAC_ADDRESS || S.macAddress
+      || (S.dev && S.dev.deviceInfo && S.dev.deviceInfo.macAddress) || '';
+    var merchantId9 = apDev.MERCHANT_ID || S.merchantId
+      || (S.dev && S.dev.deviceInfo && S.dev.deviceInfo.merchantId) || '';
+    var mAreaHex = apDev.WASHER_AREA_ID || S.merchantAreaHex
+      || (S.dev && S.dev.deviceInfo && S.dev.deviceInfo.merchantAreaId) || '';
+    /* 扣费区同样要 hex: bussinessAccount 的 MERCHANT_AREA_ID 是机器所在区那张卡. */
+    var chargeHex = apBacc.MERCHANT_AREA_ID || mAreaHex;
+    log('apwork 出水: 机器=' + String(S.washerId).slice(0,12)
+        + ' 通道=' + pw.passagewaySettingId + '/' + (pw.passagewaySort || pw.passgetwaySort)
+        + ' 商户=' + String(merchantId9).slice(0,10)
+        + ' 区=' + String(mAreaHex).slice(0,10)
+        + ' 扣费区=' + String(chargeHex).slice(0,10)
+        + ' mac=' + macAddr, 'w');
+    /* 出水这一步是整个流程最关键的一次请求, 网络异常必须给出能看懂的提示,
+       不能让异常冒到外层变成一句"出水异常 + TypeError". */
+    var j;
+    try{
+      j = await apwork('waterCreateOrder.json', {
+        token: String(apTok),
+        accountId: String(S.accountId),
+        passagewaySort: String(pw.passagewaySort || pw.passgetwaySort || 1),
+        passagewaySettingId: String(pw.passagewaySettingId),
+        washerId: String(S.washerId),
+        merchantId: String(merchantId9),
+        merchantAreaId: String(mAreaHex),
+        macAddress: String(macAddr),
+        chargeAreaId: String(chargeHex || chargeArea),
+        waterSource: '4',
+        loginPhone: String(S.phone || '')
+      });
+    }catch(eOut){
+      alertBox('出水请求失败', '网络异常: ' + esc(eOut.message)
+        + '<br><br>已确认设备读到, 但开阀指令没发出去. 检查网络后重试.');
+      log('waterCreateOrder 异常: ' + eOut.message, 'e');
       return;
     }
-    if(j.code!==0){
-      /* 28000 + msg=工作中: 这台机器已经在出水了(多半就是刚点这一下点亮的).
-         真机实测: 弹"失败"时余额照样从 1.08 掉到 1.07, 水确实出来了.
-         所以这里不能当失败, 直接进"出水中". */
-      var jm = String(j.msg || '');
-      if(Number(j.code) === 28000 && (jm.indexOf('工作') >= 0 || jm.indexOf('使用中') >= 0)){
-        log('服务端回 28000/工作中 = 机器已在出水, 按已出水处理', 's');
-        wStartPoll();
-        return;
-      }
-      alertBox('出水没成功', uWErr(j.code, jm));
+    log('apwork 出水 resp: success=' + String(j.success) + ' wid=' + String(j.waterWorkingId || '-'), 'w');
+    if(j.success === 'token'){
+      alertBox('登录已失效', '扫码用的 token 过期了, 重新扫一下机器上的码.');
       return;
     }
-    log('开阀成功, 返回=' + (typeof j.data === 'object' ? JSON.stringify(j.data) : j.data), 's');
-    wStartPoll();   /* 内部会置 running 并重绘, 按钮直接变"出水中..." */
+    if(j.success === 'working'){
+      /* 该通道已在工作中: 官方页面提示换通道, 这里同样处理. */
+      alertBox('通道工作中', '这台机器的这个通道正在出水, 换一路通道再试, 或等它自己结束.');
+      return;
+    }
+    if(j.success === 'startError' || j.success === 'argsError'){
+      alertBox('出水没成功', '服务端回 ' + esc(String(j.success)) + '. 关掉页面重新扫码再试.');
+      return;
+    }
+    if(j.success !== 'success' || !j.waterWorkingId){
+      alertBox('出水没成功', '服务端回了 ' + esc(String(JSON.stringify(j)).slice(0,160)));
+      return;
+    }
+    /* 拿到 waterWorkingId 才算真的开阀. 存下来供轮询与结束用. */
+    S.waterWorkingId = String(j.waterWorkingId);
+    S.pwSort = String(pw.passagewaySort || pw.passgetwaySort || 1);
+    S.apToken = String(apTok);
+    S.baseBal = wCurBal();
+    log('开阀成功, waterWorkingId=' + S.waterWorkingId + ' 基线余额=' + S.baseBal, 's');
+    S.phase = 'running';
+    S_SPENT = 0;
+    S_LAST_BAL = S.baseBal;
+    wStartPoll();
   }catch(e){ alertBox('出水异常', esc(e.message)); }
 }
+
 /* ===== 出水状态机 =====
    原则: 服务端接受开阀 = 已经在出水, 界面立刻显示"出水中", 不再等余额信号.
    余额只承担两件事:
@@ -2391,9 +3276,93 @@ var S_SEEN_RUNNING = false;
 var S_STILL_LIMIT = 12;     /* 连续 12 次(36 秒)不动 = 结束 */
 var S_GRACE_MS = 60000;     /* 开阀后 60 秒内不判结束: 机器起泵 + 用户接水要时间 */
 
+/**
+ * 通道显示名.
+ *
+ * 第 228 轮: 服务端给的 passagewayName 本身可能已经带编号
+ * (实测有 "1号通道开水" 这种), 再拼 "1 号" 就变成 "1 号 1号通道开水".
+ * 规则: name 里已经出现该编号就不再重复; 否则拼 "N 号".
+ */
+function wPwName(p, i){
+  var sort = p.passagewaySort || p.passgetwaySort || (i + 1);
+  var raw = String(p.passagewayName || p.name || '').trim();
+  if(!raw) return sort + ' 号通道';
+  /* 编号已内嵌在名字里(1号/1 号/第1号 都算) */
+  /* 边界必须两边都卡: 前面不是数字, 后面紧跟"号"且号后不是数字.
+     只卡左边会把 "第11号" 在第 1 号时误判为已含编号. */
+  var hasNum = new RegExp('(^|[^0-9])' + sort + '\\s*号([^0-9]|$)').test(raw);
+  return hasNum ? raw : (sort + ' 号 ' + raw);
+}
+
 function wCurBal(){
   var c = (W.curArea !== null && W.curArea !== undefined) ? wCardOf(W.curArea) : null;
   return c ? Number(c.total || 0) : null;
+}
+
+/* 全部水区的合计余额.
+   用处: 当"当前扣费卡"定不下来时(W.curArea 为空, 常见于服务端没下发 accountShare),
+   wCurBal() 会返回 null, 出水状态机就完全瞎了. 合计余额不依赖具体哪张卡,
+   扣款时它一样会减少, 因此足够支撑"花了多少 / 是否放完"这两个判断. */
+function wAllBal(){
+  if(!W.areas || !W.areas.length) return null;
+  var t = 0, any = false;
+  W.areas.forEach(function(a){
+    var v = Number(a.total);
+    if(isFinite(v)){ t += v; any = true; }
+  });
+  return any ? t : null;
+}
+
+/* 本次出水的账单草稿. 开阀那一刻就建好, 结束时补齐余额差再落进 ACC.wbill.
+   为什么不在结束时才收集: 结束时 S_* 全局量可能已被下一次出水覆盖,
+   而且"接的哪台机、走的哪一路通道、哪个水区卡"这些信息只有开阀瞬间最准. */
+var S_REC = null;
+/* BUG 修复: 出水草稿落一份到 localStorage.
+   原来 S_REC 只在内存, 用户接水途中被系统杀进程(后台清理很常见), 这一笔就彻底丢了 --
+   而钱是真扣了的, 账单却少一条. 现在开阀时落盘, 结算后清除;
+   下次启动若发现有残留草稿, 用当时的余额快照补一笔(标注为"补记"). */
+var S_REC_KEY = 'hz_wrec';
+
+function recPersist(r){
+  try{
+    if(r){ localStorage.setItem(S_REC_KEY, JSON.stringify(r)); }
+    else{ localStorage.removeItem(S_REC_KEY); }
+  }catch(e){}
+}
+
+/** 启动时补记上次未结算的出水(应用被杀的情况) */
+function recRecover(){
+  var raw = '';
+  try{ raw = String(localStorage.getItem(S_REC_KEY) || ''); }catch(e){ return; }
+  if(!raw) return;
+  try{ localStorage.removeItem(S_REC_KEY); }catch(e){}
+  var r = null;
+  try{ r = JSON.parse(raw); }catch(e){ return; }
+  if(!r || !r.ts) return;
+  /* 超过 2 小时的草稿不补: 那时余额早被别的消费改变了, 硬补只会记错账 */
+  if(Date.now() - Number(r.ts) > 2 * 3600 * 1000) return;
+  if(Number(r.cost || 0) <= 0.0001){
+    log('上次出水草稿没有花费, 不补记', 'w');
+    return;
+  }
+  r.recovered = true;
+  ACC.wbill = ACC.wbill || [];
+  /* 第 249 轮: 补记前必须查一遍是否已经在账单里.
+     草稿是"出水开始"时就落盘的, 正常结算路径会先清草稿再写账单,
+     但两条路径(手动结算 / 启动补记)交错时仍可能撞同一笔.
+     按 id 比对即可: wStartPoll 生成的 id 是 时间戳-随机数, 不会重复. */
+  var dup = false;
+  for(var di = 0; di < ACC.wbill.length; di++){
+    if(String(ACC.wbill[di].id) === String(r.id)){ dup = true; break; }
+  }
+  if(dup){
+    log('这笔草稿已经在账单里, 不重复补记', 'w');
+    return;
+  }
+  ACC.wbill.unshift(r);
+  if(ACC.wbill.length > WB_MAX) ACC.wbill.length = WB_MAX;
+  accSave();
+  log('补记上次未结算的接水: ' + Number(r.cost).toFixed(2) + ' 元 (应用曾被关闭)', 'w');
 }
 
 function wStartPoll(){
@@ -2402,23 +3371,173 @@ function wStartPoll(){
   S_STILL = 0;
   S_SPENT = 0;
   S_POLL_T0 = Date.now();
+  /* 基线余额同样要兜底: 拿不到当前卡就用全区合计, 否则 S_BASE_BAL 为 null,
+     后面算 diff 恒为 0, 这笔账会被当成"没花钱"而不记录. */
   S_BASE_BAL = wCurBal();
+  if(S_BASE_BAL === null) S_BASE_BAL = wAllBal();
   S_LAST_BAL = S_BASE_BAL;
+  /* 每笔出水从零开始记服务端口径的用量, 不能沿用上一笔. */
+  S_SRV_CHARGE = null;
+  S_SRV_WATER = null;
+  S_AWAKE_N = 0;
   S.phase = 'running';
+  /* 第 223 轮: 建账单草稿. 单价与通道名取开阀这一路, 之后 SEL_PW 可能被刷走. */
+  var pwR = (S.pw && S.pw[SEL_PW]) || {};
+  var cardR = (W.curArea !== null && W.curArea !== undefined) ? wCardOf(W.curArea) : null;
+  var dR = S.dev || {};
+  var diR = dR.deviceInfo || {};
+  /* 第 234 轮: 账单必须能对应到具体机器.
+     没有 imei 的账单没法说明"你在哪台机接的水", 事后也无从核对, 等于废记录.
+     正常情况下走到这里 S.imei 一定有值(扫码/wmOpen 都会设), 这里是防线. */
+  if(!S.imei){
+    log('开阀时没有设备码, 账单将缺少机器标识', 'e');
+  }
+  S_REC = {
+    id: String(Date.now()) + '-' + Math.floor(Math.random() * 1000),
+    ts: Date.now(),
+    imei: String(S.imei || ''),
+    shop: String(dR.shopName || dR.sellerName || dR.deviceName || diR.deviceName || ''),
+    area: String(diR.areaName || dR.areaName || S.areaName || ''),
+    card: String((cardR && cardR.name) || ''),
+    chan: String((pwR.passagewaySort || pwR.passgetwaySort || (SEL_PW + 1)) + ' 号 '
+                + (pwR.passagewayName || pwR.name || '通道')),
+    price: Number(pwR.waterCharge || 0),
+    balBefore: (S_BASE_BAL === null ? null : Number(S_BASE_BAL)),
+    balAfter: null,
+    cost: 0,
+    liters: 0
+  };
+  recPersist(S_REC);   /* 落盘: 进程被杀也能补记 */
   log('出水中, 基线余额 ' + (S_BASE_BAL === null ? '-' : S_BASE_BAL.toFixed(2)) + ' 元', 's');
   S.polling = setInterval(wPollOnce, 3000);
-  if(CUR==='water') paint();
+  if(CUR==='water' || PAGE_STACK.length) paint();
+}
+
+/* 收尾: 补齐余额差, 折算升数, 落进账单. 幂等 -- 重复调用只补不重记. */
+function wbFinish(){
+  var r = S_REC;
+  if(!r) return;
+  var balNow = wCurBal();
+  if(balNow !== null) r.balAfter = Number(balNow);
+  var diff = (r.balBefore !== null && r.balAfter !== null)
+    ? Math.max(0, Number(r.balBefore) - Number(r.balAfter)) : 0;
+  /* 取两者较大: 轮询累计的 S_SPENT 更细, 余额差更接近真实扣款.
+     出水期间若同时有充值, 余额差会被抵小, 此时 S_SPENT 更准. */
+  /* 第 249 轮: apwork 会回 charge(真实扣款)与 water(真实水量), 那是服务端口径,
+     比"余额差"和"轮询累计"都准. 余额差会把同时发生的充值、其他机器的扣费一起算进来.
+     有服务端数据就以它为准, 没有才回落到本地推算. */
+  var srvCharge = Number(S_SRV_CHARGE);
+  var srvWater  = Number(S_SRV_WATER);
+  var spent = (S_SRV_CHARGE !== null && S_SRV_CHARGE !== undefined && srvCharge >= 0)
+    ? srvCharge
+    : Math.max(Number(S_SPENT || 0), diff);
+  r.cost = Number(spent.toFixed(2));
+  /* 水量同理: 服务端给了就用它, 否则按单价换算. */
+  r.liters = (S_SRV_WATER !== null && S_SRV_WATER !== undefined && srvWater >= 0)
+    ? Number(srvWater.toFixed(2))
+    : Number(r.price > 0 ? (r.cost / r.price).toFixed(2) : 0);
+  S_REC = null;
+  recPersist(null);    /* 已结算, 清掉草稿 */
+  if(r.cost <= 0.0001){
+    /* 花了 0 元 = 开阀了但没真出水(机器故障/点了立刻关), 不记假账. */
+    log('本次出水花费 0 元, 不记入账单', 'w');
+    return;
+  }
+  wbAdd(r);
+  /* 第 240 轮: 真正接过水的机器要顶到"最近"第一位.
+     放在这里(而不是 wmOpen)是因为只有真的成交了才算"用过",
+     单纯点进开水页看一眼不应该改变排序. */
+  try{ wmMarkUse(r.imei); }catch(eU){}
+  /* BUG 修复: 记完账给一句反馈.
+     之前是静默写入, 用户不知道"接水账单"里已经有数据了,
+     也不会去看那个页面, 功能等于藏起来了. */
+  try{ toast('已记一笔: ' + r.cost.toFixed(2) + ' 元'); }catch(eT){}
 }
 
 function wStopPoll(){
   if(S.polling){ clearInterval(S.polling); S.polling = 0; }
   S.phase = 'idle';
+  /* 第 247 轮: 收尾时如果 apwork 那边还挂着一个 waterWorkingId, 通知服务端这一笔结束了.
+     官方页面在"机器一直没起来"时会调 wxGzhUpdateWaterStatus 走失败退款;
+     正常出水结束时机器自己会向服务端上报, 这里再调一次是幂等的兜底,
+     避免 waterWorkingId 悬着导致下一次出水被判"通道工作中".
+     注意: 这个接口不是"关阀", 关阀靠人摸机器, 见官方页面提示. */
+  if(S.waterWorkingId){
+    var wid9 = S.waterWorkingId, tok9 = S.apToken || '';
+    try{
+      apwork('wxGzhUpdateWaterStatus.json', { token: String(tok9), waterWorkingId: String(wid9) })
+        .then(function(r9){ log('apwork 收尾: success=' + String(r9 && r9.success), 'w'); })
+        .catch(function(e9){ log('apwork 收尾异常: ' + e9.message, 'w'); });
+    }catch(e0){}
+    S.waterWorkingId = null;
+    S.apToken = null;
+    S_AWAKE_N = 0;
+  }
 }
 
 async function wPollOnce(){
   try{
+    /* 第 247 轮: 有 waterWorkingId 时先问 apwork 要服务端口径的真实用量.
+       官方页面就是每 7 秒查 queryWaterDeviceStatus, 它给的 charge/water 是记账依据,
+       比"余额差"准: 余额差会把同时发生的充值、其他机器的扣费一起算进来.
+       passagewayStatus: 0=机器还没响应 1=已连上 2=出水中 3=已结束. */
+    if(S.waterWorkingId){
+      try{
+        var qs9 = await apwork('queryWaterDeviceStatus.json', {
+          token: String(S.apToken || ''),
+          washerId: String(S.washerId || ''),
+          passagewaySort: String(S.pwSort || '1'),
+          waterWorkingId: String(S.waterWorkingId),
+          macAddress: String((S.dev && S.dev.deviceInfo && S.dev.deviceInfo.macAddress) || '')
+        });
+        if(qs9 && qs9.success === 'success'){
+          var pst = Number(qs9.passagewayStatus);
+          var wst = Number(qs9.status);
+          var wi9 = qs9.waterWorkingInfo || {};
+          /* 服务端给了 charge/water 就存下来, 结算时优先用它们(wbFinish 里读). */
+          if(wi9.charge !== null && wi9.charge !== undefined && Number(wi9.charge) >= 0){
+            S_SRV_CHARGE = Number(wi9.charge);
+            S_SPENT = Number(wi9.charge);
+          }
+          if(wi9.water !== null && wi9.water !== undefined){
+            S_SRV_WATER = Number(wi9.water);
+          }
+          log('apwork 状态: passagewayStatus=' + pst + ' status=' + wst
+              + ' 已花=' + (wi9.charge === null ? '-' : wi9.charge)
+              + ' 水量=' + (wi9.water === null ? '-' : wi9.water), 'w');
+          /* passagewayStatus 3 = 服务端认定这次出水已结束 */
+          if(pst === 3 || wst === 3){
+            log('apwork 判定出水结束, 结算', 's');
+            S_STILL = 999;
+          }
+          /* 0 说明机器还没被唤醒: 官方页面会隔次发 waterSendCode 补唤醒.
+             这里同样补: 机器没响应时手摸不到, 用户会以为坏了. */
+          if(pst === 0){
+            S_AWAKE_N = (S_AWAKE_N || 0) + 1;
+            if(S_AWAKE_N % 2 === 0){
+              try{
+                await apwork('waterSendCode.json', {
+                  token: String(S.apToken || ''),
+                  waterWorkingId: String(S.waterWorkingId)
+                });
+                log('机器未响应, 已补发唤醒码 (第' + S_AWAKE_N + '次)', 'w');
+              }catch(eAw){}
+            }
+          }
+        }
+      }catch(eQ){ log('apwork 状态查询异常: ' + eQ.message, 'w'); }
+    }
     await wLoadAreas(true);          /* 静默刷新, 不刷屏 */
     var bal = wCurBal();
+    /* BUG 修复(用户实测: 接过一次水但没记账单):
+       wCurBal() 的返回值依赖 W.curArea -- 而 W.curArea 只有在扫码响应里
+       下发了 accountShare 且挑到卡时才有值. 服务端有时不下发 accountShare
+       (日志里出现过"服务端未下发 accountShare"), 这时 wCurBal() 恒为 null,
+       原来的 `if(bal === null) return;` 会让轮询每次空转, S_STILL 永远不递增,
+       于是这笔水永远结算不了 -- 钱扣了, 账单却没有.
+       兜底: 拿不到"当前卡"余额时, 退而用全部水区的合计余额.
+       合计值同样能反映扣款(减少就是花了钱), 足够算账与判结束. */
+    if(bal === null) bal = wAllBal();
     if(bal === null) return;
     if(S_LAST_BAL === null){ S_LAST_BAL = bal; S_BASE_BAL = bal; }
     if(S_BASE_BAL !== null && bal < S_BASE_BAL - 0.001){
@@ -2433,15 +3552,28 @@ async function wPollOnce(){
     }
     /* 余额没动 */
     S_LAST_BAL = bal;
-    /* 开阀后一段宽限期内余额不动是正常的(机器还没起泵), 不累计. */
-    if(Date.now() - S_POLL_T0 < S_GRACE_MS) return;
+    /* 第 239 轮(用户实测: 接了水但账单一条都没有).
+       旧的结算窗口是"宽限 60 秒 + 12 × 3 秒 = 96 秒余额完全不动",
+       对真实用法太苛刻: 接完水就把应用切走/锁屏, 轮询被系统冻结,
+       这笔账永久丢失 -- 钱扣了, 账单空白.
+       新规则分两种情况:
+         A. 本次已经看到过余额下降(真的出过水): 只要余额停住 2 次(6 秒)就结算.
+            出水停了余额必然立刻不动, 6 秒足够, 不需要再等一分半.
+         B. 从没看到过余额下降(可能机器还没起泵): 保留原来的宽限, 避免误判"没出水".
+       另外补一条兜底: 开阀超过 10 分钟无论如何结算, 防止异常情况下永不落地. */
+    var sawSpend = (Number(S_SPENT || 0) > 0.0001);
+    /* 宽限期只对"还没见过扣款"的情况有意义(机器没起泵的正常延迟).
+       一旦确认扣过款, 余额停住就是出水结束, 不必再等满 60 秒. */
+    if(!sawSpend && Date.now() - S_POLL_T0 < S_GRACE_MS) return;
     S_STILL++;
-    if(S_STILL >= S_STILL_LIMIT){
+    var limit = sawSpend ? 2 : S_STILL_LIMIT;
+    var hardTimeout = (Date.now() - S_POLL_T0 > 10 * 60 * 1000);
+    if(S_STILL >= limit || (hardTimeout && sawSpend)){
       wStopPoll();
+      wbFinish();          /* 结算并写进接水账单(内部已有"已记一笔"提示) */
       log('用水结束, 共花 ' + S_SPENT.toFixed(2) + ' 元', 's');
-      toast('用水结束, 共花 ' + S_SPENT.toFixed(2) + ' 元');
       wLoadBalance();
-      if(CUR==='water') paint();
+      if(CUR==='water' || PAGE_STACK.length) paint();
     }
   }catch(e){ log('出水监测异常: ' + e.message, 'e'); }
 }
@@ -2470,8 +3602,9 @@ function wAutoPollPw(){
         var d0 = new Date();
         var p2 = function(n){ return (n < 10 ? '0' : '') + n; };
         AUTO.at = p2(d0.getHours()) + ':' + p2(d0.getMinutes()) + ':' + p2(d0.getSeconds());
-        var el2 = $('wAutoAt');
-        if(el2) el2.textContent = '自动刷新 ' + AUTO.at;
+        /* 第 228 轮: 主页不再是出水入口, 时间戳只剩开水页一处(bAutoAt). */
+        var el3 = $('bAutoAt');
+        if(el3) el3.textContent = '自动刷新 ' + AUTO.at;
       })();
       var chg = false;
       if(pwList && pwList.length){
@@ -5486,7 +6619,13 @@ function pageWater(host){
   h += '</div>';
 
 
-  /* ===== 2. 扫码: 账户下面第一个, 最主要的操作入口 ===== */
+  /* ===== 2. 扫码取水 =====
+     第 241 轮(用户要求重排): 顺序必须是
+       扫码入口 -> 刚读到的那台机器的信息 -> 最近扫过(次要)
+     用户的判断是对的: 既然刚扫完码, 眼下这台机器优先级最高, 信息要贴着扫码区;
+     "最近扫过"只是备选, 应该排在下面, 而且不能把扫码结果和机器码拆开.
+     旧版把历史列表插在设备码输入框和机器信息之间, 把同一台机器的信息劈成两半,
+     看起来"下面居然又展示了一台机器", 完全混乱. */
   h += '<div class="card"><h2>扫码取水 '
     + badge(S.dev ? '已读取' : '未读取', S.dev ? 'on' : '') + '</h2>';
   h += '<button class="bigscan" id="wScanPick">'
@@ -5497,51 +6636,63 @@ function pageWater(host){
     + (S.imei ? ' value="'+esc(S.imei)+'"' : '') + '>'
     + '<button class="btn-b" id="wResolve">读取</button></div>';
   h += '<div class="sub">设备码不限格式, 贴什么都原样送到服务器去认.</div>';
-  if(S.dev){
-    var d = S.dev;
-    h += kv('店铺', d.shopName || d.deviceName || d.sellerName || '-');
-    h += kv('编号', d.deviceId || d.machineCode || d.deviceCode || '-');
-    var ws = Number(d.deviceWorkStatus);
-    var ds = (d.deviceInfo && d.deviceInfo.deviceStatus !== undefined)
-           ? Number(d.deviceInfo.deviceStatus) : Number(d.deviceStatus);
-    var wsTxt = (ws === 1 ? '空闲可用' : (ws === 2 ? '使用中' : ('状态 ' + ws)));
-    if(ds === 1 || ds === 2) wsTxt = '断网故障, 联系商家';
-    h += kv('状态', wsTxt, (ws === 1 && ds === 0) ? 'ok' : 'warn');
-    if(S.press) h += kv('机身贴纸码', S.press);
-    if(d.shopServiceTel) h += kv('报修电话', d.shopServiceTel);
-  }
-  h += '</div>';
 
-  /* ===== 3. 出水面板: 紧贴扫码, 读完就能用 ===== */
-  if(S.dev && S.pw && S.pw.length){
-    h += '<div class="card"><h2>出水面板 <span class="pill">'+S.pw.length+' 个通道</span>'
-      + '<span id="wAutoAt" style="font-size:11px;font-weight:400;opacity:.55;margin-left:6px">'
-      + (AUTO.at ? ('自动刷新 ' + AUTO.at) : '每 8 秒自动刷新') + '</span></h2>';
-    h += S.pw.map(function(p,i){
-      var busy = p.status === 2;
-      var nm = (p.passagewaySort||p.passgetwaySort||(i+1))+' 号 '+(p.passagewayName||p.name||'通道');
-      var pr = p.waterCharge || p.price || '0.01';
-      return '<div class="pw'+(i===SEL_PW?' on':'')+'" data-pw="'+i+'">'
-        + '<div style="flex:1;min-width:0"><div class="pw-n">'+esc(nm)+'</div>'
-        + '<div class="pw-p">'+esc(pr)+' 元/L</div></div>'
-        + '<div class="pw-b'+(busy?'':' on')+'">'+(busy?'占用':'空闲')+'</div></div>';
-    }).join('');
-    if(W.waterInit){
-      h += kv('最少余额', (W.waterInit.balanceLimit||0)+' 元');
-      h += kv('最大放水', (W.waterInit.maxWater||0)+' L');
-    }
-    /* 出水主按钮占满一行加大(用户要求删"停轮询"并扩大出水键). */
-    /* 按钮恒为"开水": 出水过程不要有第二个状态词, 用户只认这一个动作.
-       花费/结束提示交给 toast 与日志, 不占据按钮文字. */
-    /* 需求2: 高频连点出水键会让饮水机的"占用"标记卡住, 切官方后端同样复现, 属设备侧问题.
-       这里只加一行文字提醒, 不加任何点击冷却或时间限制 -- 加了会拖慢正常取水,
-       用户明确要求"能无感修复优先, 影响体验就只保留文字提醒". */
-    h += '<div class="sub" style="color:var(--warn,#d29922);margin:0 0 6px;line-height:1.5">'
-      + '提示: 连续多次点击出水键可能造成饮水机系统短时卡死. 卡住时等约 1 分钟会自动恢复, 不必反复点.</div>';
-    h += '<button class="btn-p" id="wGo" style="width:100%;margin-top:10px;height:auto;min-height:52px;line-height:1.3;white-space:normal;padding:12px;font-size:18px;font-weight:700">开水</button>';
-    h += '<div class="sub">出水后按升计费, 放完自动结束并扣款.</div>';
+  /* 刚读到的这台机器: 紧贴扫码区, 与设备码是同一块信息 */
+  if(S.dev){
+    var dS = S.dev;
+    var diS = dS.deviceInfo || {};
+    var shopS = dS.shopName || dS.sellerName || dS.deviceName || diS.deviceName || '';
+    var areaS = diS.areaName || dS.areaName || S.areaName || '';
+    h += '<div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--border)">';
+    if(shopS) h += kv('店铺', shopS);
+    if(areaS) h += kv('水区', areaS);
+    var wsS = Number(dS.deviceWorkStatus);
+    var dsS = (diS.deviceStatus !== undefined) ? Number(diS.deviceStatus) : Number(dS.deviceStatus);
+    var wsTxtS = (wsS === 1 ? '空闲可用' : (wsS === 2 ? '使用中' : ('状态 ' + wsS)));
+    if(dsS === 1 || dsS === 2) wsTxtS = '断网故障, 联系商家';
+    h += kv('状态', wsTxtS, (wsS === 1 && dsS === 0) ? 'ok' : 'warn');
+    h += '<div class="row" style="margin-top:9px">'
+      + '<button class="btn-p btn-f" id="wToBoil">去接水</button></div>';
     h += '</div>';
   }
+  /* 注意: 这里**不闭合卡片**. "最近扫过"紧接在下面, 与机器信息同属扫码卡一块,
+     否则视觉上又会被看成两块独立区域, 用户反复反馈的"被拆开"就是这个. */
+
+  /* ===== 2b. 最近扫过(备选) =====
+     第 243 轮(用户再次强调): 扫码后的机器信息绝不能被"最近扫过"拆开.
+     现在两块都在同一张扫码卡内: 扫码入口 -> 机器码 -> 刚扫到的机器信息 -> 最近扫过.
+     而且"最近扫过"只在**没有刚扫到的机器**时才占据主要位置;
+     有刚扫到的机器时, 它就是卡末的一段次要列表, 视觉上不抢戏. */
+  var nmAll = wmSorted();
+  var nMach = nmAll.length;
+  /* 刚扫到的那台要从"最近扫过"里剔除, 否则同一台机出现两次 */
+  var curImei = String(S.imei || '');
+  if(curImei) nmAll = nmAll.filter(function(m){ return String(m.imei) !== curImei; });
+  var nMach2 = nmAll.length;
+  if(nMach2 > 0){
+    var wmExpanded = (typeof W_HOME_OPEN === 'undefined') ? false : W_HOME_OPEN;
+    var wmShown = wmExpanded ? nmAll : nmAll.slice(0, 1);
+    h += '<div style="margin-top:11px;padding-top:9px;border-top:1px solid var(--border)">';
+    h += '<div class="wm-head" data-wmhome="home" style="margin:0 0 7px">'
+      + '<span class="wm-head-t">' + (wmExpanded
+          ? ('最近扫过 全部 ' + nMach2 + ' 台')
+          : (nmAll[0].lastUse ? '最近接水的机器' : '最近扫过的机器'))
+      + '</span>'
+      + '<span class="wm-head-i">' + (wmExpanded ? '收起' : ('展开 ' + nMach2 + ' 台')) + '</span></div>';
+    h += wmShown.map(function(m){ return wmRow(m, 0); }).join('');
+    if(wmExpanded && nMach2 > 3){
+      h += '<div class="row" style="margin-top:2px">'
+        + '<button class="btn-f" id="wMachMore">管理全部 ' + nMach2 + ' 台</button></div>';
+    }
+    h += '</div>';
+  }
+  /* 扫码卡在这里统一收尾: 机器信息与最近扫过都在同一张卡里 */
+  h += '</div>';
+
+  /* 接水账单入口 */
+  var nBill = (ACC.wbill || []).length;
+  h += '<div class="row" style="margin-top:7px">'
+    + '<button class="btn-f" id="wBillHis">接水账单' + (nBill ? (' ' + nBill) : '') + '</button></div>';
 
   /* ===== 4-7. 优惠折扣(暂不可用): 积分抵扣/签到与积分/券包 合并为一张大卡(第 212 轮) ===== */
   if(signed){
@@ -5597,13 +6748,52 @@ function pageWater(host){
   };
   if((el=$('wScanPick'))) el.onclick = function(){ scanPick('water'); };
   if((el=$('wResolve'))) el.onclick = wResolve;
+  /* 第 238 轮: 主页不再有历史列表, 相关绑定一并移除. */
+  /* 第 245 轮 BUG 修复(用户: 点"去接水"没反应):
+     第 238 轮删主页历史列表时, 把 [data-wm] 的点击处理一起删掉了.
+     后来第 241 轮又把"最近扫过"加回来, 按钮渲染了却没有事件绑定 --
+     表现就是"按钮在、点不动".
+     这里补回, 并按 imei 精确查找(列表是 wmSorted() 的副本, 下标对不上原数组). */
+  Array.prototype.forEach.call(host.querySelectorAll('.wm-card[data-wm]'), function(nd){
+    var goOpen = function(ev){
+      /* 只有"删"按钮要拦下; "去接水"按钮点它就该跳, 所以不能一律 return. */
+      var t = ev && ev.target;
+      while(t && t !== nd){
+        if(t.getAttribute && t.getAttribute('data-wmdel') !== null) return;
+        t = t.parentNode;
+      }
+      var im = nd.getAttribute('data-wm');
+      var m = null;
+      (ACC.wmach || []).forEach(function(x){ if(String(x.imei) === String(im)) m = x; });
+      if(m) wmOpen(m.imei);
+    };
+    nd.onclick = goOpen;
+    /* "去接水"按钮自己也要绑: 它带 data-wm, 点它时上面的 while 循环会走到它,
+       不会 return(只因它是按钮就该跳), 但为保险再直接挂一次, 避免某些内核
+       下父节点 onclick 收不到冒泡. */
+    var gb = nd.querySelector('.wm-go');
+    if(gb) gb.onclick = function(ev){
+      if(ev && ev.stopPropagation) ev.stopPropagation();
+      goOpen(ev);
+    };
+  });
+  if((el=$('wBillHis'))) el.onclick = function(){
+    pushPage({ title:'接水账单', sub:'按余额差记账, 官方无此接口', render: pageWBills });
+  };
   if((el=$('wRefresh'))) el.onclick = function(){ wLoadBalance(); wLoadAreas(); wLoadOrders(); };
   /* 进出取水页都挂上自动刷新(幂等: 里面判了 timer 已存在就 return). */
   wAutoPollPw();
   if((el=$('wAreasMore'))) el.onclick = function(){ W.areasOpen = !W.areasOpen; paint(); };
   if((el=$('wMore'))) el.onclick = function(){ W.detailOpen = !W.detailOpen; paint(); };
   if((el=$('wRecharge'))) el.onclick = wRecharge;
-  if((el=$('wGo'))) el.onclick = wUnlock;
+  if((el=$('wToBoil'))) el.onclick = function(){
+    /* BUG 修复: 从主页进开水页时必须把加载态复位成 ok.
+       否则上次 wmOpen 失败留下的 'err' 会让开水页永远显示"读取失败",
+       用户在主页明明看到设备信息, 进去却是错误页. */
+    S.boilLoad = 'ok';
+    S.boilErr = '';
+    openBoilPage();
+  };
     if((el=$('wSign'))) el.onclick = wSignIn;
   if((el=$('wTask'))) el.onclick = wOpenTasks;
   if((el=$('wCrToggle'))) el.onclick = function(){
@@ -5617,10 +6807,8 @@ function pageWater(host){
   if((el=$('wVcAvail'))) el.onclick = function(){ wLoadVouchers(true); };
   if((el=$('wVcAll'))) el.onclick = function(){ wLoadVouchers(false); };
 
-  Array.prototype.forEach.call(host.querySelectorAll('[data-pw]'), function(nd){
-    nd.onclick = function(){ SEL_PW = Number(nd.getAttribute('data-pw')); paint(); };
-  });
-  /* 水卡行已改成纯展示, 不再绑定点击切卡: 扣费卡由 wAutoCard 自动决定. */
+  /* 水卡行已改成纯展示, 不再绑定点击切卡: 扣费卡由 wAutoCard 自动决定.
+     通道点击绑定只存在于开水页(data-bpw), 主页已无通道列表. */
   Array.prototype.forEach.call(host.querySelectorAll('[data-ord]'), function(nd){
     nd.onclick = function(){ wToggleOrder(nd.getAttribute('data-ord')); };
   });
@@ -6108,7 +7296,7 @@ function askPerm(kind){
 /* ============================================================
    6.6 更新: 镜像优先, 直连兜底
    ============================================================ */
-var APP_VER = '1.2.1';
+var APP_VER = '1.2.2';
 var VER_KEY = 'hz_ver_v10';
 /* GitHub 仓库(owner/repo). 更新源与"源码仓库"都靠它拼地址.
    发版时把按架构打的包传到 Release, 名字要对上 updApkName() 的返回值. */
@@ -6293,6 +7481,14 @@ function fetchRemoteVer(done){
    条目写作口径: 只按发布页发过的版本记账(用户只看得见那几版), 不写内部小版本号, 不写函数名与行号. 当前只有 1.0.3 与 1.1.0 两条, 1.1.0 里是 1.0.3 之后的全部改动.
    --------------------------------------------------------------- */
 var CHANGELOG = {
+  '1.2.2': { date:'2026-12-13', notes:[
+      '新增: 取水新增"开水"界面, 扫码后直接进入, 看机器信息与通道并开水',
+      '新增: 主界面直接显示最近扫过的饮水机, 点一下就进开水界面',
+      '新增: 接水账单, 按接水前后余额差自动记录每次花费',
+      '新增: 扫码成功震动提示, 相机页新增返回按钮与手电筒',
+      '优化: 扫码识别明显加快, 整个画面都能识别, 不再只认取景框',
+      '优化: 扫码默认变焦改为 1.5x'
+    ]},
   '1.2.1': { date:'2026-11-18', notes:[
       '新增: 农行掌银支付通道, 洗衣订单可直接拉起掌银付款',
       '新增: 农行授权登录入口',
@@ -9597,7 +10793,13 @@ function foldWire(host){
       var closed = sf.classList.contains('closed');
       fxNormalize(); ACC.fx.folds[key] = !closed; fxSave();
     };
-    if(ACC.fx.folds[key] === false) sf.classList.add('closed');
+    /* 第 234 轮: 支持"默认收起"的子折叠.
+       没有记忆值时按 data-sfdef 决定初始态; 有记忆值一律以记忆为准.
+       这样"机器明细"可以默认收起(用户要求), 而设置页那些子折叠保持原来的默认展开. */
+    var defClosed = (sf.getAttribute('data-sfdef') === 'closed');
+    var remembered = ACC.fx.folds[key];
+    if(remembered === false) sf.classList.add('closed');
+    else if(remembered !== true && defClosed) sf.classList.add('closed');
   });
   /* 恢复记忆的折叠态 */
   fxNormalize();
@@ -9958,7 +11160,16 @@ function pageSettings(host){
         if(dj[AL_KEY]) localStorage.setItem(AL_KEY, String(dj[AL_KEY]));
       }catch(e){}
       toast('已恢复, 正在重载');
-      setTimeout(function(){ location.reload(); }, 600);
+      /* BUG 修复: 页面是 loadDataWithBaseURL("https://localhost/") 载入的,
+         location.reload() 会去请求那个根本不存在的地址 -> ERR_CONNECTION_REFUSED 白屏.
+         正确做法是让原生重新 loadApp() 再放一遍内置页面.
+         没有原生桥时退回"重画当前页", 不刷新文档. */
+      setTimeout(function(){
+        try{
+          if(HASNATIVE && window.HzNative.reloadApp){ window.HzNative.reloadApp(); return; }
+        }catch(e){}
+        try{ location.replace(location.href); }catch(e2){ paint(); }
+      }, 600);
     });
   };
   if($('setClear')) $('setClear').onclick = function(){
@@ -10164,6 +11375,7 @@ function boot(){
   try{ if(window.HzNative && HzNative.ready) HzNative.ready(); }catch(e){}
   termsLoad();
   alLoad();
+  try{ recRecover(); }catch(e){}
   alAutoLoad();
   alPollStart();
   verLoad();
